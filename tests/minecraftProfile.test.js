@@ -53,3 +53,29 @@ test('Minecraft profile lookup retries rate-limited requests', async t => {
   assert.equal(name, 'RecoveredRunner')
   assert.equal(fetchCount, 2)
 })
+
+test('Minecraft profile cache evicts its least recently used entry at capacity', async t => {
+  let now = Date.now()
+  t.mock.method(console, 'info', () => {})
+  t.mock.method(Date, 'now', () => {
+    now += 1_000
+    return now
+  })
+
+  let fetchCount = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetchCount++
+    return new Response(JSON.stringify({ name: `Runner${fetchCount}` }))
+  })
+
+  const uuids = Array.from({ length: 1_001 }, (_, index) =>
+    (index + 1).toString(16).padStart(32, '0')
+  )
+  for (const uuid of uuids) {
+    await getMinecraftProfileNameByUuid(uuid)
+  }
+  assert.equal(fetchCount, 1_001)
+
+  await getMinecraftProfileNameByUuid(uuids[0])
+  assert.equal(fetchCount, 1_002)
+})

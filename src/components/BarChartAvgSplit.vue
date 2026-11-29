@@ -56,7 +56,7 @@ Tooltip.positioners.segmentCenter = function (items) {
 }
 
 const props = defineProps({
-    splitData: {
+    segmentAverages: {
         type: Object,
         required: true
     },
@@ -74,7 +74,7 @@ function formatMsToMinSec(ms) {
 }
 
 function formatRank(rank) {
-    return rank == null ? '—' : `#${rank}`
+    return rank == null ? '-' : `#${rank}`
 }
 
 function formatConversion(rate) {
@@ -132,49 +132,49 @@ function renderTooltip({ chart, tooltip: chartTooltip }) {
     }
 }
 
-const splitData = props.splitData
+const segmentAverages = props.segmentAverages
 const chartData = {
     labels: ['24 hours', '7 Days', '30 Days', 'All Time'],
     datasets: [
         {
             label: 'Overworld',
-            data: [splitData.overworld.avg1d, splitData.overworld.avg7d, splitData.overworld.avg30d, splitData.overworld.avgAT],
+            data: [segmentAverages.overworld.avg1d, segmentAverages.overworld.avg7d, segmentAverages.overworld.avg30d, segmentAverages.overworld.avgAT],
             backgroundColor: '#C9922A',
             borderWidth: 0,
         },
         {
             label: 'Nether',
-            data: [splitData.nether.avg1d, splitData.nether.avg7d, splitData.nether.avg30d, splitData.nether.avgAT],
+            data: [segmentAverages.nether.avg1d, segmentAverages.nether.avg7d, segmentAverages.nether.avg30d, segmentAverages.nether.avgAT],
             backgroundColor: '#512020',
             borderWidth: 0,
         },
         {
             label: 'Bastion',
-            data: [splitData.bastion.avg1d, splitData.bastion.avg7d, splitData.bastion.avg30d, splitData.bastion.avgAT],
+            data: [segmentAverages.bastion.avg1d, segmentAverages.bastion.avg7d, segmentAverages.bastion.avg30d, segmentAverages.bastion.avgAT],
             backgroundColor: '#2d2b36',
             borderWidth: 0,
         },
         {
             label: 'Fortress',
-            data: [splitData.fortress.avg1d, splitData.fortress.avg7d, splitData.fortress.avg30d, splitData.fortress.avgAT],
+            data: [segmentAverages.fortress.avg1d, segmentAverages.fortress.avg7d, segmentAverages.fortress.avg30d, segmentAverages.fortress.avgAT],
             backgroundColor: '#37181d',
             borderWidth: 0,
         },
         {
             label: 'Stronghold',
-            data: [splitData.stronghold.avg1d, splitData.stronghold.avg7d, splitData.stronghold.avg30d, splitData.stronghold.avgAT],
+            data: [segmentAverages.stronghold.avg1d, segmentAverages.stronghold.avg7d, segmentAverages.stronghold.avg30d, segmentAverages.stronghold.avgAT],
             backgroundColor: '#686b68',
             borderWidth: 0,
         },
         {
             label: 'End',
-            data: [splitData.end.avg1d, splitData.end.avg7d, splitData.end.avg30d, splitData.end.avgAT],
+            data: [segmentAverages.end.avg1d, segmentAverages.end.avg7d, segmentAverages.end.avg30d, segmentAverages.end.avgAT],
             backgroundColor: '#A5AB7D',
             borderWidth: 0,
         },
         {
             label: 'Outer End',
-            data: [splitData.elytra.avg1d, splitData.elytra.avg7d, splitData.elytra.avg30d, splitData.elytra.avgAT],
+            data: [segmentAverages.elytra.avg1d, segmentAverages.elytra.avg7d, segmentAverages.elytra.avg30d, segmentAverages.elytra.avgAT],
             backgroundColor: '#a170a0',
             borderWidth: 0,
         }

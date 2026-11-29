@@ -1,14 +1,14 @@
 <template>
   <section class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
     <div class="space-y-6">
-      <div class="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div v-if="!loading && !error" class="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <PlayerDetails :advancedData="advancedData" />
         <div class="flex items-center gap-3">
           <label for="stats-period" class="text-xs font-medium uppercase tracking-[0.14em] text-zinc-500">Period</label>
           <div class="relative">
             <select id="stats-period" v-model="selectedDays"
               class="h-10 appearance-none border border-white/15 bg-[#151517] px-3 pr-9 text-sm text-white outline-none transition focus:border-primarry"
-              @change="changeDay(selectedDays)">
+              @change="changeDay(Number($event.target.value))">
               <option :value="1">24 Hours</option>
               <option :value="7">7 Days</option>
               <option :value="30">30 Days</option>
@@ -30,6 +30,9 @@
         {{ error }}
       </div>
       <div v-else class="grid min-w-0 gap-4 lg:grid-cols-2">
+        <div v-if="pacemanHistoryError" class="border border-red-500 bg-[#151517] px-4 py-3 text-sm text-red-200 lg:col-span-2" role="alert">
+          {{ pacemanHistoryError }}
+        </div>
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
             <h2 class="text-sm font-semibold text-zinc-100">SPLIT COUNTERS</h2>
@@ -66,7 +69,7 @@
             <h2 class="text-sm font-semibold text-zinc-100">SPLIT AVERAGES</h2>
             <p class="mt-1 text-xs text-zinc-500">Individual split averages for each period</p>
           </div>
-          <BarChartAvgSplit :key="route.params.id" :splitData="splitData" :segmentStats="segmentStats" />
+          <BarChartAvgSplit :key="route.params.id" :segmentAverages="segmentAverages" :segmentStats="segmentStats" />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
@@ -75,7 +78,7 @@
             <p class="mt-1 text-xs text-zinc-500">Cumulative split averages across all periods</p>
           </div>
           <div class="mt-7">
-            <SplitPeriodHeatmap :splitData="splitData" />
+            <SplitPeriodHeatmap :checkpointData="checkpointData" />
           </div>
         </article>
 
@@ -120,7 +123,7 @@
 
       </div>
 
-      <article v-if="!loading" class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
+      <article v-if="!loading && !error" class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
         <div class="mb-4 border-b border-white/10 pb-3">
           <h2 class="text-sm font-semibold text-zinc-100">PERSONAL BEST HISTORY</h2>
           <p class="mt-1 text-xs text-zinc-500">Progression of personal best times over time</p>
@@ -136,7 +139,7 @@
 import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PlayerDetails from '@/components/PlayerDetails.vue'
-import { fetchDataPacemanApi, fetchPlayerRunHistory, fetchSharedSplitStats, getPlayerDataByDay, getPlayerCompletionStatsByDay, trimAllDataByPlayerId, getDataLeaderboardByPlayer, getMinecraftProfileName, getPlayerStatsForAllPeriods, uniqueSplitTimeAllPeriods } from '@/services/playerService.js'
+import { fetchPlayerRunHistory, fetchSharedSplitStats, getPlayerDataByDay, getPlayerCompletionStatsByDay, trimAllDataByPlayerId, getDataLeaderboardByPlayer, getMinecraftProfileName, getPlayerStatsForAllPeriods } from '@/services/playerService.js'
 import BarChartSplitStats from '@/components/BarChartSplitStats.vue'
 import BarChartAvgFastestSplit from '@/components/BarChartAvgFastestSplit.vue'
 import BarChartAvgSplit from '@/components/BarChartAvgSplit.vue'
@@ -147,6 +150,13 @@ import BoxPlotChartSplitDistribution from '@/components/BoxPlotChartSplitDistrib
 import { fetchPlayerProgression } from '@/services/playerService.js'
 const route = useRoute()
 const playerSplits = ['nether', 'bastion', 'fortress', 'stronghold', 'end', 'elytra', 'credits']
+
+function getSegmentAverages(segmentStats) {
+  return Object.fromEntries(Object.entries(segmentStats).map(([segment, periods]) => [
+    segment,
+    Object.fromEntries(Object.entries(periods).map(([period, stats]) => [period, stats.avg]))
+  ]))
+}
 
 function createEmptyPlayerStats(nickname) {
   const periodStats = getPlayerStatsForAllPeriods([], nickname)
@@ -163,7 +173,8 @@ function createEmptyPlayerStats(nickname) {
       completionTime: undefined,
       lastRun: null
     },
-    splitData: uniqueSplitTimeAllPeriods(periodStats.splitData),
+    segmentAverages: getSegmentAverages(periodStats.segmentStats),
+    checkpointData: periodStats.splitData,
     segmentStats: periodStats.segmentStats,
     segmentTimes: periodStats.segmentTimes
   }
@@ -171,13 +182,15 @@ function createEmptyPlayerStats(nickname) {
 
 const initialPlayerStats = createEmptyPlayerStats(route.params.id)
 const advancedData = ref(initialPlayerStats.advancedData)
-const splitData = ref(initialPlayerStats.splitData)
+const segmentAverages = ref(initialPlayerStats.segmentAverages)
+const checkpointData = ref(initialPlayerStats.checkpointData)
 const segmentStats = ref(initialPlayerStats.segmentStats)
 const segmentTimes = ref(initialPlayerStats.segmentTimes)
 const netherEntries = ref([])
 const progressionRecords = ref([])
 const progressionLoading = ref(true)
 const progressionError = ref(false)
+const pacemanHistoryError = ref('')
 const loading = ref(true)
 const error = ref('')
 const day = ref(1)
@@ -203,10 +216,8 @@ const selectedPeriodName = computed(() => {
   return periodLabels[selectedDays.value]
 })
 let latestRequest = 0
-let latestPeriodRequest = 0
 let cachedPlayerData = null
 let cachedPlayerId = ''
-let cachedPlayerHasRuns = false
 let cachedSharedRankings = new Map()
 const rankingPeriods = [
   { days: 1, key: 'avg1d' },
@@ -215,20 +226,17 @@ const rankingPeriods = [
   { days: 9999, key: 'avgAT' }
 ]
 
-async function fetchSharedRankingsForPlayer(id) {
-  const entries = await Promise.all(rankingPeriods.map(async ({ days }) => {
-    try {
-      return [days, await fetchSharedSplitStats(id, days)]
-    } catch (rankingError) {
-      console.error(`Unable to load shared AA rankings for ${days} days:`, rankingError)
-      return [days, null]
-    }
-  }))
-  return new Map(entries)
+async function fetchSharedRankingForPeriod(id, days) {
+  try {
+    return await fetchSharedSplitStats(id, days)
+  } catch (rankingError) {
+    console.error(`Unable to load shared AA rankings for ${days} days:`, rankingError)
+    return null
+  }
 }
 
 function applySharedPeriodStats(playerPeriodStats, sharedRankings) {
-  const splitData = Object.fromEntries(
+  const checkpointData = Object.fromEntries(
     Object.entries(playerPeriodStats.splitData).map(([split, periods]) => [split, { ...periods }])
   )
   const segmentStats = Object.fromEntries(
@@ -242,18 +250,19 @@ function applySharedPeriodStats(playerPeriodStats, sharedRankings) {
     const snapshot = sharedRankings.get(days)
     if (!snapshot) continue
     for (const [split, stats] of Object.entries(snapshot.stats)) {
-      if (splitData[split]) splitData[split][key] = stats.avg
+      if (checkpointData[split]) checkpointData[split][key] = stats.avg
     }
     for (const [segment, stats] of Object.entries(snapshot.segments)) {
       if (segmentStats[segment]) segmentStats[segment][key] = stats
     }
   }
-  return { splitData, segmentStats }
+  return { checkpointData, segmentStats }
 }
 
-const getPlayerDataForPeriod = async (playerData, id, selectedDay, sharedRankings) => {
+const getPlayerDataForPeriod = (playerData, id, selectedDay, sharedRankings) => {
   const periodData = getPlayerDataByDay(playerData, selectedDay, id)
-  const playerDataTrimmed = trimAllDataByPlayerId(periodData, id)
+  const trimmedData = trimAllDataByPlayerId(periodData, id)
+  const playerDataTrimmed = trimmedData
   const sharedRanking = sharedRankings.get(selectedDay)
 
   if (sharedRanking) {
@@ -300,61 +309,71 @@ const getPlayerDataForPeriod = async (playerData, id, selectedDay, sharedRanking
 
 const fetchPlayer = async (id, day) => {
   const request = ++latestRequest
-  latestPeriodRequest++
-  const isSamePlayer = cachedPlayerData !== null && cachedPlayerId === id.trim().toLowerCase()
-  const existingPlace = isSamePlayer ? advancedData.value.place : undefined
-  const existingCompletionTime = isSamePlayer ? advancedData.value.completionTime : undefined
+  const normalizedId = id.trim().toLowerCase()
   cachedPlayerData = null
   cachedPlayerId = ''
-  cachedPlayerHasRuns = false
   cachedSharedRankings = new Map()
-  if (!isSamePlayer) {
-    const emptyStats = createEmptyPlayerStats(id)
-    advancedData.value = emptyStats.advancedData
-    splitData.value = emptyStats.splitData
-    segmentStats.value = emptyStats.segmentStats
-    segmentTimes.value = emptyStats.segmentTimes
-  }
+  const emptyStats = createEmptyPlayerStats(id)
+  advancedData.value = emptyStats.advancedData
+  segmentAverages.value = emptyStats.segmentAverages
+  checkpointData.value = emptyStats.checkpointData
+  segmentStats.value = emptyStats.segmentStats
+  segmentTimes.value = emptyStats.segmentTimes
   netherEntries.value = []
   progressionRecords.value = []
   progressionLoading.value = true
   progressionError.value = false
+  pacemanHistoryError.value = ''
   error.value = ''
   loading.value = true
 
   try {
-    const leaderboardRequest = isSamePlayer
-      ? Promise.resolve({ leaderboard: null })
-      : getDataLeaderboardByPlayer(id).then(
+    const playerRunsRequest = fetchPlayerRunHistory(id).then(
+      runs => ({ runs }),
+      error => ({ error })
+    )
+    const profileRequest = getMinecraftProfileName(id).then(
+      name => ({ name }),
+      error => ({ error })
+    )
+    const progressionRequest = fetchPlayerProgression(id).then(
+      records => ({ records }),
+      error => ({ error })
+    )
+    const leaderboardRequest = getDataLeaderboardByPlayer(id).then(
         leaderboard => ({ leaderboard }),
         error => ({ error })
       )
-    const [globalDataResult, playerRunsResult, profileResult, progressionResult, leaderboardResult] = await Promise.all([
-      fetchDataPacemanApi().then(
-        data => ({ data }),
-        error => ({ error })
-      ),
-      fetchPlayerRunHistory(id).then(
-        runs => ({ runs }),
-        error => ({ error })
-      ),
-      getMinecraftProfileName(id).then(
-        name => ({ name }),
-        error => ({ error })
-      ),
-      fetchPlayerProgression(id).then(
-        records => ({ records }),
-        error => ({ error })
-      ),
-      leaderboardRequest
+    const rankingRequests = rankingPeriods.map(async ({ days }) => ({
+      days,
+      snapshot: await fetchSharedRankingForPeriod(id, days)
+    }))
+    const [playerRunsResult, profileResult, progressionResult, leaderboardResult, rankingResults] = await Promise.all([
+      playerRunsRequest,
+      profileRequest,
+      progressionRequest,
+      leaderboardRequest,
+      Promise.all(rankingRequests)
     ])
     if (request !== latestRequest) return
-    if ('error' in globalDataResult) {
-      console.error('Unable to load Paceman all-player data:', globalDataResult.error)
-    }
+    cachedSharedRankings = new Map(
+      rankingResults.map(({ days, snapshot }) => [days, snapshot])
+    )
+
+    let playerRuns = []
     if ('error' in playerRunsResult) {
       console.error('Unable to load Paceman player history:', playerRunsResult.error)
+      pacemanHistoryError.value = 'Unable to load Paceman datas.'
+    } else {
+      playerRuns = playerRunsResult.runs
     }
+    const hasPlayerRuns = playerRuns.length > 0
+    const lastRun = playerRuns.reduce((latest, run) =>
+      !latest || run.insertTime > latest ? run.insertTime : latest, null)
+    netherEntries.value = playerRuns.filter(run =>
+      Number.isFinite(run?.nether) && run.nether > 0
+    )
+
     if ('error' in progressionResult) {
       console.error('Unable to load player progression:', progressionResult.error)
       progressionError.value = true
@@ -363,44 +382,9 @@ const fetchPlayer = async (id, day) => {
     }
     progressionLoading.value = false
 
-    const globalData = 'data' in globalDataResult ? globalDataResult.data : []
-    const playerRuns = 'runs' in playerRunsResult ? playerRunsResult.runs : []
-    const playerData = playerRuns.length
-      ? [
-        ...globalData.filter(run => run.nickname.trim().toLowerCase() !== id.trim().toLowerCase()),
-        ...playerRuns
-      ]
-      : globalData
-    const requestedNickname = id.trim().toLowerCase()
-    let hasPlayerRuns = false
-    let lastRun = null
-    const playerNetherEntries = []
-    for (const run of playerData) {
-      if (typeof run?.nickname !== 'string' || run.nickname.trim().toLowerCase() !== requestedNickname) continue
-      hasPlayerRuns = true
-      if (!Number.isFinite(run.nether) || run.nether <= 0) continue
-
-      playerNetherEntries.push(run)
-      if (!lastRun || run.insertTime > lastRun) lastRun = run.insertTime
-    }
-    if (hasPlayerRuns) netherEntries.value = playerNetherEntries
-
-    cachedSharedRankings = hasPlayerRuns
-      ? await fetchSharedRankingsForPlayer(id)
-      : new Map()
-    const playerDataTrimmed = hasPlayerRuns
-      ? await getPlayerDataForPeriod(playerData, id, day, cachedSharedRankings)
-      : createEmptyPlayerStats(id).advancedData
-    if (request !== latestRequest) return
-
-    const playerPeriodStats = getPlayerStatsForAllPeriods(hasPlayerRuns ? playerData : [], id)
+    const playerDataTrimmed = getPlayerDataForPeriod(playerRuns, id, day, cachedSharedRankings)
+    const playerPeriodStats = getPlayerStatsForAllPeriods(playerRuns, id)
     const sharedPeriodStats = applySharedPeriodStats(playerPeriodStats, cachedSharedRankings)
-
-    // Build the unique time of each split for all periods
-    const eachSplitTimeAllPeriod = uniqueSplitTimeAllPeriods(sharedPeriodStats.splitData) // Avg Split Time BarChart
-
-    if (request !== latestRequest) return
-
     let displayName = id.trim()
     if ('error' in profileResult) {
       console.error('Unable to load Minecraft profile:', profileResult.error)
@@ -411,33 +395,24 @@ const fetchPlayer = async (id, day) => {
     const nextAdvancedData = {
       ...playerDataTrimmed,
       nickname: displayName,
-      place: existingPlace,
-      completionTime: existingCompletionTime,
       lastRun
     }
-    splitData.value = eachSplitTimeAllPeriod
+    segmentAverages.value = getSegmentAverages(sharedPeriodStats.segmentStats)
+    checkpointData.value = sharedPeriodStats.checkpointData
     segmentStats.value = sharedPeriodStats.segmentStats
     segmentTimes.value = playerPeriodStats.segmentTimes
 
-    if (!isSamePlayer) {
-      if ('error' in leaderboardResult) {
-        console.error('Unable to load leaderboard:', leaderboardResult.error)
-        nextAdvancedData.place = undefined
-        nextAdvancedData.completionTime = undefined
-      } else if (!hasPlayerRuns && progressionRecords.value.length === 0) {
-        nextAdvancedData.place = undefined
-        nextAdvancedData.completionTime = undefined
-      } else {
-        nextAdvancedData.place = leaderboardResult.leaderboard?.place
-        nextAdvancedData.completionTime = leaderboardResult.leaderboard?.completionTime
-      }
+    if ('error' in leaderboardResult) {
+      console.error('Unable to load leaderboard:', leaderboardResult.error)
+    } else if (hasPlayerRuns || progressionRecords.value.length > 0) {
+      nextAdvancedData.place = leaderboardResult.leaderboard?.place
+      nextAdvancedData.completionTime = leaderboardResult.leaderboard?.completionTime
     }
 
     if (request === latestRequest) {
       advancedData.value = nextAdvancedData
-      cachedPlayerData = playerData
-      cachedPlayerId = id.trim().toLowerCase()
-      cachedPlayerHasRuns = hasPlayerRuns
+      cachedPlayerData = playerRuns
+      cachedPlayerId = normalizedId
     }
   } catch (e) {
     console.error('Unable to load player statistics:', e)
@@ -451,37 +426,27 @@ const fetchPlayer = async (id, day) => {
 }
 
 async function changeDay(newDay) {
-  if (newDay === day.value) return
-  day.value = newDay
+  const selectedDay = Number(newDay)
+  if (!rankingPeriods.some(period => period.days === selectedDay)) {
+    console.error('Ignoring unsupported Player Page period:', newDay)
+    return
+  }
+  if (selectedDay === day.value) return
+  day.value = selectedDay
 
   const id = route.params.id
   if (cachedPlayerData !== null && cachedPlayerId === id.trim().toLowerCase()) {
-    if (!cachedPlayerHasRuns) return
-
-    const periodRequest = ++latestPeriodRequest
-    loading.value = true
-    error.value = ''
-    try {
-      const playerDataTrimmed = await getPlayerDataForPeriod(
-        cachedPlayerData,
-        id,
-        day.value,
-        cachedSharedRankings
-      )
-      if (periodRequest !== latestPeriodRequest || cachedPlayerId !== id.trim().toLowerCase()) return
-      advancedData.value = {
-        ...advancedData.value,
-        data: playerDataTrimmed.data,
-        completionCount: playerDataTrimmed.completionCount,
-        completionStats: playerDataTrimmed.completionStats
-      }
-    } catch (periodError) {
-      console.error('Unable to load player statistics for the selected period:', periodError)
-      if (periodRequest === latestPeriodRequest) {
-        error.value = 'Unable to load player statistics. Please try again later.'
-      }
-    } finally {
-      if (periodRequest === latestPeriodRequest) loading.value = false
+    const playerDataTrimmed = getPlayerDataForPeriod(
+      cachedPlayerData,
+      id,
+      selectedDay,
+      cachedSharedRankings
+    )
+    advancedData.value = {
+      ...advancedData.value,
+      data: playerDataTrimmed.data,
+      completionCount: playerDataTrimmed.completionCount,
+      completionStats: playerDataTrimmed.completionStats
     }
     return
   }

@@ -21,7 +21,7 @@ test('shared rankings request the selected runner and period', async () => {
 
   try {
     const result = await fetchSharedSplitStats('coosh02', 9999)
-    assert.equal(requestedUrl, '/ranking-api/player?nickname=coosh02&days=9999')
+    assert.equal(requestedUrl, '/api/player?nickname=coosh02&days=9999')
     assert.equal(result.stats.nether.lbAvg, 9)
     assert.equal(result.completionStats.lbCounter, 1)
     assert.equal(result.segments.overworld.lbAvg, 1)

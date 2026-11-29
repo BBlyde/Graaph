@@ -1,7 +1,8 @@
 const progressionSheetUrl = 'https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/gviz/tq?tqx=out:csv&gid=735237004'
 const leaderboardRunnersSheetUrl = 'https://docs.google.com/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export?format=csv&gid=0'
+const responseCacheEnabled = true
 const responseCache = new Map()
-const responseCacheTtlMs = 5 * 60_000
+const responseCacheTtlMs = 60_000
 const responseCacheDatabaseName = 'graaph-api-cache'
 const responseCacheStoreName = 'responses'
 let responseCacheDatabasePromise = null
@@ -99,8 +100,17 @@ async function writePersistentResponseCache(key, value, expiresAt) {
 }
 
 function getCachedRequest(key, request) {
+  if (!responseCacheEnabled) {
+    console.info(`[cache:frontend] BYPASS key=${key} reason=cache-disabled`)
+    return request()
+  }
+
   const cachedEntry = responseCache.get(key)
-  if (cachedEntry && cachedEntry.expiresAt > Date.now()) return cachedEntry.promise
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+    console.info(`[cache:frontend] MEMORY_HIT_OR_IN_FLIGHT key=${key}`)
+    return cachedEntry.promise
+  }
+  if (cachedEntry) console.info(`[cache:frontend] MEMORY_EXPIRED key=${key}`)
 
   const entry = { expiresAt: Infinity, promise: null }
   entry.promise = Promise.resolve().then(async () => {
@@ -112,13 +122,16 @@ function getCachedRequest(key, request) {
     }
 
     if (persistentRecord) {
+      console.info(`[cache:frontend] INDEXEDDB_HIT key=${key}`)
       if (responseCache.get(key) === entry) entry.expiresAt = persistentRecord.expiresAt
       return persistentRecord.value
     }
 
+    console.info(`[cache:frontend] MISS key=${key} source=fetch`)
     const value = await request()
     const expiresAt = Date.now() + responseCacheTtlMs
     if (responseCache.get(key) === entry) entry.expiresAt = expiresAt
+    console.info(`[cache:frontend] STORED key=${key} ttlMs=${responseCacheTtlMs}`)
     writePersistentResponseCache(key, value, expiresAt).catch(error => {
       console.warn('Unable to write persistent API cache:', error)
     })
@@ -230,17 +243,25 @@ export async function fetchPlayerProgression(nickname) {
 /* Calling the Paceman API */
 export async function fetchDataPacemanApi() {
   return getCachedRequest('paceman:all-data:9999', async () => {
-    const res = await fetch(`/api/getAllData/?days=9999`)
-    if (!res.ok) throw new Error(`Paceman API error (${res.status})`)
-    const json = await res.json()
-    if (!Array.isArray(json.data)) throw new Error('Invalid Paceman API response')
-    return json.data
+    const requestUrl = '/api/paceman/all-data?days=9999'
+    console.info(`[api:frontend] GET ${requestUrl}`)
+    const response = await fetch(requestUrl)
+    if (!response.ok) throw new Error(`Paceman backend API error (${response.status})`)
+    const payload = await response.json()
+    if (payload?.days !== 9999 || !Array.isArray(payload.data)) {
+      throw new Error('Invalid Paceman backend AA data response')
+    }
+    return payload.data
   })
 }
 
 export async function fetchSharedSplitStats(nickname, day) {
   const params = new URLSearchParams({ nickname, days: String(day) })
-  const response = await fetch(`/ranking-api/player?${params}`)
+  const requestUrl = `/api/player?${params}`
+  console.info(`[api:frontend] GET ${requestUrl}`)
+  const response = await fetch(requestUrl, {
+    signal: AbortSignal.timeout(8_000)
+  })
   if (!response.ok) throw new Error(`Shared AA rankings API error (${response.status})`)
   const payload = await response.json()
   if (
@@ -309,57 +330,25 @@ export async function fetchSharedSplitStats(nickname, day) {
 export async function fetchPlayerRunHistory(nickname) {
   const requestedNickname = nickname.trim().toLowerCase()
   const rows = await getCachedRequest(`paceman:player-runs:${requestedNickname}`, async () => {
-    const playerParams = new URLSearchParams({ names: nickname })
-    const playerResponse = await fetch(`/paceman-stats-api/getPlayerInfo/?${playerParams}`)
-    if (!playerResponse.ok) throw new Error(`Paceman player API error (${playerResponse.status})`)
-    const players = await playerResponse.json()
-    if (!players || typeof players !== 'object' || Array.isArray(players)) {
-      throw new Error('Invalid Paceman player API response')
+    const params = new URLSearchParams({ nickname })
+    const requestUrl = `/api/paceman/player-runs?${params}`
+    console.info(`[api:frontend] GET ${requestUrl}`)
+    const response = await fetch(requestUrl)
+    if (!response.ok) throw new Error(`Paceman backend history API error (${response.status})`)
+    const payload = await response.json()
+    if (!Array.isArray(payload?.runs)) {
+      throw new Error('Invalid Paceman backend run history response')
     }
-
-    const player = Object.values(players).find(entry =>
-      typeof entry?.nick === 'string' && entry.nick.trim().toLowerCase() === requestedNickname
-    )
-    if (!player) return []
-    if (typeof player.id !== 'string' || !player.id) {
-      throw new Error('Invalid Paceman player identifier')
-    }
-
-    const playerRows = []
-    const seenCursors = new Set()
-    let beforeId
-    let hasMore = true
-
-    while (hasMore) {
-      const params = new URLSearchParams({ uuid: player.id, limit: '100' })
-      if (beforeId !== undefined) params.set('beforeId', String(beforeId))
-
-      const response = await fetch(`/paceman-stats-api/getAAPlayerRuns/?${params}`)
-      if (!response.ok) throw new Error(`Paceman run history API error (${response.status})`)
-      const page = await response.json()
-      if (!Array.isArray(page.rows) || typeof page.hasMore !== 'boolean') {
-        throw new Error('Invalid Paceman run history API response')
+    return payload.runs.map(run => {
+      if (
+        !run ||
+        typeof run !== 'object' ||
+        typeof run.insertTime !== 'string' ||
+        !Number.isFinite(Date.parse(run.insertTime))
+      ) {
+        throw new Error('Invalid Paceman backend run timestamp')
       }
-
-      playerRows.push(...page.rows)
-      hasMore = page.hasMore
-      if (hasMore) {
-        if (!Number.isInteger(page.nextCursor) || seenCursors.has(page.nextCursor)) {
-          throw new Error('Invalid Paceman run history pagination cursor')
-        }
-        beforeId = page.nextCursor
-        seenCursors.add(beforeId)
-      }
-    }
-
-    return playerRows.map(run => {
-      if (!Number.isFinite(run.lastUpdated)) {
-        throw new Error('Invalid Paceman run timestamp')
-      }
-      return {
-        ...run,
-        insertTime: new Date(run.lastUpdated).toISOString()
-      }
+      return run
     })
   })
 
@@ -432,7 +421,9 @@ async function fetchLeaderboardRunnerMappings() {
 
 export async function getMinecraftProfileNameByUuid(uuid) {
   const params = new URLSearchParams({ uuid })
-  const response = await fetch(`/ranking-api/minecraft-profile?${params}`)
+  const requestUrl = `/api/minecraft-profile?${params}`
+  console.info(`[api:frontend] GET ${requestUrl}`)
+  const response = await fetch(requestUrl)
   if (!response.ok) throw new Error(`Minecraft profile API error (${response.status})`)
   const profile = await response.json()
   if (typeof profile.name !== 'string' || !profile.name.trim()) {
@@ -625,15 +616,18 @@ export function trimAllDataByPlayerId(datas, id) {
   }
 
   // Somehow sanitazing the final object because js sucks or im bad idk
-  const data = {
-    "nether": dataPlayer.nether,
-    "bastion": dataPlayer.bastion,
-    "fortress": dataPlayer.fortress,
-    "stronghold": dataPlayer.stronghold,
-    "end": dataPlayer.end,
-    "elytra": dataPlayer.elytra,
-    "credits": dataPlayer.credits,
-  }
+  const data = Object.fromEntries([
+    'nether',
+    'bastion',
+    'fortress',
+    'stronghold',
+    'end',
+    'elytra',
+    'credits'
+  ].map(split => [
+    split,
+    dataPlayer[split] ?? { sum: 0, avg: undefined, fastest: undefined, counter: 0 }
+  ]))
   return {
     nickname,
     data
@@ -692,7 +686,7 @@ export function getPlayerStatsForAllPeriods(data, nickname) {
           ])),
           segments: Object.fromEntries(segments.map(segment => [
             segment,
-            { counter: 0, fastest: Infinity }
+            { counter: 0, sum: 0, fastest: Infinity }
           ]))
         }
         periodStats[periodIndex][runNickname] = stats
@@ -711,6 +705,7 @@ export function getPlayerStatsForAllPeriods(data, nickname) {
         if (segmentTime === undefined) return
         const segmentStats = stats.segments[segment]
         segmentStats.counter++
+        segmentStats.sum += segmentTime
         segmentStats.fastest = Math.min(segmentStats.fastest, segmentTime)
         if (isTargetForDistribution) {
           segmentTimes[segment][period.key].push(segmentTime)
@@ -730,19 +725,11 @@ export function getPlayerStatsForAllPeriods(data, nickname) {
 
   periodStats.forEach((playerStats, periodIndex) => {
     for (const stats of Object.values(playerStats)) {
-      segments.forEach((segment, index) => {
-        const currentCheckpoint = stats.checkpoints[checkpoints[index]]
-        const currentAverage = currentCheckpoint.counter > 0
-          ? currentCheckpoint.sum / currentCheckpoint.counter
+      segments.forEach(segment => {
+        const segmentStats = stats.segments[segment]
+        segmentStats.avg = segmentStats.counter > 0
+          ? segmentStats.sum / segmentStats.counter
           : undefined
-        const previousCheckpoint = index > 0 ? stats.checkpoints[checkpoints[index - 1]] : null
-        const previousAverage = previousCheckpoint?.counter > 0
-          ? previousCheckpoint.sum / previousCheckpoint.counter
-          : undefined
-
-        if (Number.isFinite(currentAverage) && (index === 0 || Number.isFinite(previousAverage))) {
-          stats.segments[segment].avg = currentAverage - (previousAverage ?? 0)
-        }
       })
     }
   })
@@ -752,12 +739,16 @@ export function getPlayerStatsForAllPeriods(data, nickname) {
     const playerStats = periodStats[periodIndex][requestedPlayer]
     segments.forEach(segment => {
       const stats = playerStats?.segments[segment]
-      segmentStatsByPeriod[segment][key] = stats
-        ? {
-          ...stats,
-          fastest: Number.isFinite(stats.fastest) ? stats.fastest : undefined
-        }
-        : { counter: 0 }
+      if (!stats) {
+        segmentStatsByPeriod[segment][key] = { counter: 0 }
+        return
+      }
+
+      const { sum, ...publicStats } = stats
+      segmentStatsByPeriod[segment][key] = {
+        ...publicStats,
+        fastest: Number.isFinite(stats.fastest) ? stats.fastest : undefined
+      }
     })
   })
 
@@ -834,31 +825,3 @@ export async function getAllDataByPlayerAndDay(data, player, day) {
   return [playersSplit]
 }
 
-/* Build the unique time of each split for all periods */
-export function uniqueSplitTimeAllPeriods(playerDataAllPeriod) {
-  const splits = ['nether', 'bastion', 'fortress', 'stronghold', 'end', 'elytra', 'credits']
-  const splitsRename = ['overworld', 'nether', 'bastion', 'fortress', 'stronghold', 'end', 'elytra']
-  const result = {}
-
-  // We iterate threw each split starting with last one
-  for (let i = splits.length - 1; i >= 0; i--) {
-    const current = splits[i]
-    const currentData = playerDataAllPeriod[current]
-    const newName = splitsRename[i]
-    result[newName] = {}
-
-    // Not touching to the first split (nether)
-    if (i === 0) {
-      result[newName] = { ...currentData }
-    } else {
-      const previous = playerDataAllPeriod[splits[i - 1]]
-      // Substracting each split with the sum of all previous splits
-      for (const key in currentData) {
-        if (Number.isFinite(currentData[key]) && Number.isFinite(previous[key])) {
-          result[newName][key] = currentData[key] - previous[key]
-        }
-      }
-    }
-  }
-  return result
-}

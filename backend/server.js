@@ -5,12 +5,19 @@ import { fileURLToPath } from 'node:url'
 import { RankingStore } from './store.js'
 import { buildSharedRankings } from './rankingMath.js'
 import { getMinecraftProfileNameByUuid } from './minecraftProfile.js'
+import { fetchPacemanWithRetry, pacemanRequestIntervalMs } from './pacemanRequest.js'
+import {
+  collectRunnerCandidates,
+  parseRunnerIdentitySheet,
+  resolveRunnerIdentity
+} from './runnerIdentity.js'
 
 const periods = [1, 7, 30, 9999]
 const dayMs = 24 * 60 * 60 * 1000
-const pacemanRequestIntervalMs = 600
+const pacemanResponseCacheMaxEntries = 25
+const sharedPacemanCacheTtlMs = 4 * 60 * 1000
 const nameResolutionTtlMs = 24 * 60 * 60 * 1000
-const totorewaResolutionTtlMs = 30 * dayMs
+const runnerIdentitySheetUrl = 'https://docs.google.com/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export?format=csv&gid=0'
 const periodRefreshIntervals = new Map([
   [1, 5 * 60 * 1000],
   [7, 6 * 60 * 60 * 1000],
@@ -21,40 +28,104 @@ const periodRefreshIntervals = new Map([
 const databasePath = process.env.GRAAPH_RANKINGS_DB
   ? resolve(process.env.GRAAPH_RANKINGS_DB)
   : resolve('ranking-data', 'rankings.sqlite')
-const store = new RankingStore(databasePath)
+let store
 const jobState = new Map()
-let pacemanQueue = Promise.resolve()
+const pacemanResponseCache = new Map()
+const pacemanInFlight = new Map()
+const pacemanInteractiveQueue = []
+const pacemanBackgroundQueue = []
+let processingPacemanQueue = false
 let lastPacemanRequestAt = 0
 
 const normalizeName = name => typeof name === 'string' ? name.trim().toLowerCase() : ''
 const delay = milliseconds => new Promise(resolveDelay => setTimeout(resolveDelay, milliseconds))
 
-function requestPaceman(path) {
-  const task = pacemanQueue.then(async () => {
-    const wait = pacemanRequestIntervalMs - (Date.now() - lastPacemanRequestAt)
-    if (wait > 0) await delay(wait)
-    lastPacemanRequestAt = Date.now()
+async function processPacemanQueue() {
+  if (processingPacemanQueue) return
+  processingPacemanQueue = true
+  try {
+    while (pacemanInteractiveQueue.length || pacemanBackgroundQueue.length) {
+      const request = pacemanInteractiveQueue.shift() || pacemanBackgroundQueue.shift()
+      const wait = pacemanRequestIntervalMs - (Date.now() - lastPacemanRequestAt)
+      if (wait > 0) await delay(wait)
+      lastPacemanRequestAt = Date.now()
 
-    const response = await fetch(new URL(path, 'https://paceman.gg'), {
-      signal: AbortSignal.timeout(30_000)
-    })
-    if (!response.ok) throw new Error(`Paceman API error (${response.status})`)
-    return response.json()
+      try {
+        const response = await fetchPacemanWithRetry(request.path)
+        if (!response.ok) throw new Error(`Paceman API error (${response.status})`)
+        request.resolve(await response.json())
+      } catch (error) {
+        request.reject(error)
+      }
+    }
+  } finally {
+    processingPacemanQueue = false
+    if (pacemanInteractiveQueue.length || pacemanBackgroundQueue.length) {
+      void processPacemanQueue()
+    }
+  }
+}
+
+function requestPaceman(path, priority = 'interactive') {
+  return new Promise((resolveRequest, rejectRequest) => {
+    const queue = priority === 'background'
+      ? pacemanBackgroundQueue
+      : pacemanInteractiveQueue
+    queue.push({ path, resolve: resolveRequest, reject: rejectRequest })
+    void processPacemanQueue()
   })
-  pacemanQueue = task.catch(() => {})
-  return task
 }
 
-async function fetchAllAAData(days) {
-  const payload = await requestPaceman(`/stats/aa/api/getAllData/?days=${days}`)
-  if (!Array.isArray(payload.data)) throw new Error('Invalid Paceman AA data response')
-  return payload.data
+async function getCachedPacemanResponse(key, ttlMs, request) {
+  const cached = pacemanResponseCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) {
+    pacemanResponseCache.delete(key)
+    pacemanResponseCache.set(key, cached)
+    console.info(`[cache:backend] HIT paceman key=${key}`)
+    return cached.value
+  }
+  if (cached) {
+    pacemanResponseCache.delete(key)
+    console.info(`[cache:backend] EXPIRED paceman key=${key}`)
+  }
+
+  const inFlight = pacemanInFlight.get(key)
+  if (inFlight) {
+    console.info(`[cache:backend] SHARE_IN_FLIGHT paceman key=${key}`)
+    return inFlight
+  }
+
+  console.info(`[cache:backend] MISS paceman key=${key}`)
+  const pending = Promise.resolve().then(request)
+  pacemanInFlight.set(key, pending)
+  try {
+    const value = await pending
+    pacemanResponseCache.set(key, { value, expiresAt: Date.now() + ttlMs })
+    console.info(`[cache:backend] STORE paceman key=${key} ttlMs=${ttlMs}`)
+    while (pacemanResponseCache.size > pacemanResponseCacheMaxEntries) {
+      const oldestKey = pacemanResponseCache.keys().next().value
+      pacemanResponseCache.delete(oldestKey)
+      console.info(`[cache:backend] EVICT paceman key=${oldestKey}`)
+    }
+    return value
+  } finally {
+    if (pacemanInFlight.get(key) === pending) pacemanInFlight.delete(key)
+  }
 }
 
-async function fetchAAPlayerRunsPage(uuid, beforeId) {
+async function fetchAllAAData(days, priority = 'interactive') {
+  const cacheTtlMs = days === 1 ? 60_000 : sharedPacemanCacheTtlMs
+  return getCachedPacemanResponse(`all-data:${days}`, cacheTtlMs, async () => {
+    const payload = await requestPaceman(`/stats/aa/api/getAllData/?days=${days}`, priority)
+    if (!Array.isArray(payload.data)) throw new Error('Invalid Paceman AA data response')
+    return payload.data
+  })
+}
+
+async function fetchAAPlayerRunsPage(uuid, beforeId, priority = 'background') {
   const params = new URLSearchParams({ uuid, limit: '100' })
   if (beforeId !== null) params.set('beforeId', String(beforeId))
-  const payload = await requestPaceman(`/stats/api/getAAPlayerRuns/?${params}`)
+  const payload = await requestPaceman(`/stats/api/getAAPlayerRuns/?${params}`, priority)
   if (!Array.isArray(payload.rows) || typeof payload.hasMore !== 'boolean') {
     throw new Error('Invalid Paceman AA run history response')
   }
@@ -68,6 +139,53 @@ async function fetchAAPlayerRunsPage(uuid, beforeId) {
     throw new Error('Invalid Paceman AA run history row')
   }
   return payload
+}
+
+async function fetchPacemanPlayerRunHistory(nickname, rankingStore = store) {
+  const nicknameKey = normalizeName(nickname)
+  return getCachedPacemanResponse(`player-runs:${nicknameKey}`, sharedPacemanCacheTtlMs, async () => {
+    const uuid = rankingStore?.getUuidByNickname(nickname)
+    const runner = uuid ? rankingStore.getRunner(uuid) : null
+    if (runner?.history_complete) {
+      await syncRecentRunnerHistory(runner, rankingStore)
+      return [...rankingStore.iterateRuns([uuid])].map(run => ({
+        ...run,
+        insertTime: new Date(run.lastUpdated).toISOString()
+      }))
+    }
+
+    const playerPayload = await requestPaceman(
+      `/stats/api/getPlayerInfo/?names=${encodeURIComponent(nickname)}`
+    )
+    if (!playerPayload || typeof playerPayload !== 'object' || Array.isArray(playerPayload)) {
+      throw new Error('Invalid Paceman player info response')
+    }
+    const player = Object.values(playerPayload).find(entry =>
+      typeof entry?.nick === 'string' && normalizeName(entry.nick) === nicknameKey
+    )
+    if (!player) return []
+    if (typeof player.id !== 'string' || !player.id.trim()) {
+      throw new Error('Invalid Paceman player UUID')
+    }
+
+    const runs = []
+    const seenCursors = new Set()
+    let beforeId = null
+    while (true) {
+      const page = await fetchAAPlayerRunsPage(player.id, beforeId, 'interactive')
+      runs.push(...page.rows.map(run => ({
+        ...run,
+        insertTime: new Date(run.lastUpdated).toISOString()
+      })))
+      if (!page.hasMore) break
+      if (page.rows.length === 0 || seenCursors.has(page.nextCursor)) {
+        throw new Error('Paceman AA history pagination did not advance')
+      }
+      beforeId = page.nextCursor
+      seenCursors.add(beforeId)
+    }
+    return runs
+  })
 }
 
 async function fetchTotorewaRunnerNames() {
@@ -99,9 +217,18 @@ async function fetchTotorewaRunnerNames() {
   return [...names]
 }
 
+async function fetchRunnerIdentitySheet() {
+  const response = await fetch(runnerIdentitySheetUrl, {
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!response.ok) throw new Error(`Runner identity sheet error (${response.status})`)
+  return parseRunnerIdentitySheet(await response.text())
+}
+
 async function resolvePacemanRunner(nickname) {
   const payload = await requestPaceman(
-    `/stats/api/getPlayerInfo/?names=${encodeURIComponent(nickname)}`
+    `/stats/api/getPlayerInfo/?names=${encodeURIComponent(nickname)}`,
+    'background'
   )
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('Invalid Paceman player info response')
@@ -117,60 +244,47 @@ async function resolvePacemanRunner(nickname) {
 }
 
 async function refreshCandidateRoster() {
-  const aaData = await fetchAllAAData(9999)
-  const aaRunners = new Map()
-  const aaNicknameToUuid = new Map()
-
-  for (const run of aaData) {
-    const uuid = typeof run?.uuid === 'string' ? run.uuid.trim().toLowerCase() : ''
-    const nickname = typeof run?.nickname === 'string' ? run.nickname.trim() : ''
-    if (!uuid || !nickname) continue
-    if (!aaRunners.has(uuid)) aaRunners.set(uuid, nickname)
-    aaNicknameToUuid.set(normalizeName(nickname), uuid)
-    store.addAlias(nickname, uuid)
-  }
-  for (const [uuid, nickname] of aaRunners) {
-    store.addRunner({ uuid, nickname, source: 'aa' })
-  }
-
+  const aaData = await fetchAllAAData(9999, 'background')
   const totorewaNames = await fetchTotorewaRunnerNames()
+  const sheetMappings = await fetchRunnerIdentitySheet()
+  const candidates = collectRunnerCandidates(aaData, totorewaNames)
   let unresolvedRunnerCount = 0
-  for (const nickname of totorewaNames) {
-    const nameKey = normalizeName(nickname)
-    const aaUuid = aaNicknameToUuid.get(nameKey)
-    if (aaUuid) {
-      store.addRunner({ uuid: aaUuid, nickname, source: 'totorewa' })
-      continue
-    }
+  const resolvedRunners = new Map()
 
-    const cachedResolution = store.getNameResolution(nickname)
-    if (cachedResolution && Date.now() - cachedResolution.checked_at < nameResolutionTtlMs) {
-      if (cachedResolution.uuid) {
-        store.addRunner({ uuid: cachedResolution.uuid, nickname, source: 'totorewa' })
-      } else {
-        unresolvedRunnerCount++
+  for (const candidate of candidates) {
+    const identity = await resolveRunnerIdentity(candidate.nickname, sheetMappings, async nickname => {
+      const cachedResolution = store.getNameResolution(nickname)
+      if (cachedResolution && Date.now() - cachedResolution.checked_at < nameResolutionTtlMs) {
+        return cachedResolution.uuid ? { uuid: cachedResolution.uuid, nickname } : null
       }
-      continue
-    }
 
-    const identity = await resolvePacemanRunner(nickname)
-    store.saveNameResolution(nickname, identity?.uuid ?? null, Date.now())
+      const resolved = await resolvePacemanRunner(nickname)
+      store.saveNameResolution(nickname, resolved?.uuid ?? null, Date.now())
+      return resolved
+    })
     if (!identity) {
       unresolvedRunnerCount++
-      console.warn('[rankings] A Totorewa runner could not be resolved to a Paceman UUID')
       continue
     }
-    store.addRunner({
-      uuid: identity.uuid,
-      nickname: identity.nickname,
-      source: 'totorewa'
-    })
-    store.addAlias(nickname, identity.uuid)
+
+    const uuid = identity.uuid.trim().toLowerCase()
+    const identityNickname = typeof identity.nickname === 'string' ? identity.nickname.trim() : ''
+    const displayNickname = resolvedRunners.get(uuid)?.nickname ||
+      identityNickname ||
+      candidate.nickname
+    for (const source of candidate.sources) {
+      store.addRunner({ uuid, nickname: displayNickname, source })
+    }
+    store.addAlias(candidate.nickname, uuid)
+    if (identityNickname) store.addAlias(identityNickname, uuid)
+    if (!resolvedRunners.has(uuid)) resolvedRunners.set(uuid, { uuid, nickname: displayNickname })
   }
 
+  const runners = [...resolvedRunners.keys()].map(uuid => store.getRunner(uuid))
   return {
-    runnerCount: store.getRunners().length,
-    unresolvedRunnerCount
+    runnerCount: runners.length,
+    unresolvedRunnerCount,
+    runners
   }
 }
 
@@ -190,11 +304,7 @@ function candidatesFromData(data) {
 }
 
 async function refreshPeriodSnapshot(days) {
-  const data = await fetchAllAAData(days)
-  if (data.length >= 10_000) {
-    throw new Error(`Paceman AA export reached its 10,000 row cap for ${days} days`)
-  }
-
+  const data = await fetchAllAAData(days, 'background')
   candidatesFromData(data)
   const candidates = store.getRunners().map(runner => ({
     uuid: runner.uuid,
@@ -232,30 +342,40 @@ async function backfillRunnerHistory(runner) {
   store.markRunnerSynced(runner.uuid, Date.now())
 }
 
-async function syncRecentRunnerHistory(runner) {
+async function syncRecentRunnerHistory(runner, rankingStore = store) {
   let beforeId = null
   while (true) {
     const page = await fetchAAPlayerRunsPage(runner.uuid, beforeId)
     const unseenRows = []
     let foundExistingRun = false
     for (const row of page.rows) {
-      if (store.hasRun(runner.uuid, row.id)) {
+      if (rankingStore.hasRun(runner.uuid, row.id)) {
         foundExistingRun = true
         break
       }
       unseenRows.push(row)
     }
-    store.insertRuns(runner.uuid, runner.nickname, unseenRows)
+    if (unseenRows.length > 0) {
+      rankingStore.insertRuns(runner.uuid, runner.nickname, unseenRows)
+    }
     if (foundExistingRun || !page.hasMore) break
     beforeId = page.nextCursor
   }
-  store.markRunnerSynced(runner.uuid, Date.now())
+  rankingStore.markRunnerSynced(runner.uuid, Date.now())
+}
+
+export function countIncompleteRunnerHistories(runners, failedRunnerUuids) {
+  const incompleteRunnerUuids = new Set(
+    runners.filter(runner => !runner.history_complete).map(runner => runner.uuid)
+  )
+  for (const uuid of failedRunnerUuids) incompleteRunnerUuids.add(uuid)
+  return incompleteRunnerUuids.size
 }
 
 async function refreshAllTimeSnapshot() {
   const roster = await refreshCandidateRoster()
-  const runners = store.getRunners()
-  let incompleteCount = 0
+  const runners = roster.runners
+  const failedRunnerUuids = new Set()
 
   for (const runner of runners) {
     try {
@@ -265,18 +385,18 @@ async function refreshAllTimeSnapshot() {
         await backfillRunnerHistory(runner)
       }
     } catch (error) {
-      incompleteCount++
+      failedRunnerUuids.add(runner.uuid)
       console.error(`[rankings] AA history sync failed for ${runner.uuid}:`, error)
     }
   }
 
-  const currentRunners = store.getRunners()
-  incompleteCount += currentRunners.filter(runner => !runner.history_complete).length
+  const currentRunners = runners.map(runner => store.getRunner(runner.uuid))
+  const incompleteCount = countIncompleteRunnerHistories(currentRunners, failedRunnerUuids)
   if (incompleteCount > 0) {
     throw new Error(`All-time snapshot is waiting for ${incompleteCount} runner histories`)
   }
 
-  const snapshot = buildSharedRankings(store.iterateRuns(), {
+  const snapshot = buildSharedRankings(store.iterateRuns(currentRunners.map(runner => runner.uuid)), {
     days: 9999,
     candidates: currentRunners.map(runner => ({
       uuid: runner.uuid,
@@ -294,15 +414,28 @@ function runScheduledJob(name, task, intervalMs) {
   const run = async () => {
     if (running) return
     running = true
-    jobState.set(name, { running: true, lastError: null })
+    jobState.set(name, {
+      ...jobState.get(name),
+      running: true,
+      lastAttemptAt: new Date().toISOString()
+    })
     let nextIntervalMs = intervalMs
     try {
       await task()
-      jobState.set(name, { running: false, lastError: null, lastSuccessAt: new Date().toISOString() })
+      jobState.set(name, {
+        ...jobState.get(name),
+        running: false,
+        lastError: null,
+        lastSuccessAt: new Date().toISOString()
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown refresh error'
       console.error(`[rankings] ${name} refresh failed: ${message}`)
-      jobState.set(name, { running: false, lastError: message })
+      jobState.set(name, {
+        ...jobState.get(name),
+        running: false,
+        lastError: message
+      })
       nextIntervalMs = Math.min(intervalMs, 5 * 60 * 1000)
     } finally {
       running = false
@@ -322,7 +455,40 @@ function sendJson(response, status, payload, cacheControl = 'no-store') {
   response.end(body)
 }
 
-function handlePlayerRequest(url, response) {
+async function handlePacemanAllDataRequest(url, response) {
+  const rawDays = url.searchParams.get('days') ?? '9999'
+  const days = Number(rawDays)
+  if (!periods.includes(days)) {
+    sendJson(response, 400, { error: 'Invalid Paceman AA period' })
+    return
+  }
+
+  try {
+    const data = await fetchAllAAData(days)
+    sendJson(response, 200, { days, data }, 'no-store')
+  } catch (error) {
+    console.error(`[paceman] All-player AA data request failed for ${days} days:`, error)
+    sendJson(response, 502, { error: 'Paceman AA data is unavailable' })
+  }
+}
+
+async function handlePacemanPlayerRunsRequest(url, response, rankingStore) {
+  const nickname = url.searchParams.get('nickname')?.trim()
+  if (!nickname || nickname.length > 64) {
+    sendJson(response, 400, { error: 'Invalid player nickname' })
+    return
+  }
+
+  try {
+    const runs = await fetchPacemanPlayerRunHistory(nickname, rankingStore)
+    sendJson(response, 200, { nickname, runs }, 'no-store')
+  } catch (error) {
+    console.error('[paceman] Player AA history request failed:', error)
+    sendJson(response, 502, { error: 'Paceman player history is unavailable' })
+  }
+}
+
+function handlePlayerRequest(url, response, rankingStore) {
   const nickname = url.searchParams.get('nickname')?.trim()
   const days = Number(url.searchParams.get('days'))
   if (!nickname || nickname.length > 64 || !periods.includes(days)) {
@@ -330,12 +496,14 @@ function handlePlayerRequest(url, response) {
     return
   }
 
-  const snapshot = store.getSnapshot(days)
+  const snapshot = rankingStore.getSnapshot(days)
   if (!snapshot) {
+    console.info(`[snapshot:sqlite] MISS days=${days}`)
     sendJson(response, 503, { error: 'Ranking snapshot is not ready' })
     return
   }
-  const uuid = store.getUuidByNickname(nickname)
+  console.info(`[snapshot:sqlite] HIT days=${days} updatedAt=${snapshot.updatedAt}`)
+  const uuid = rankingStore.getUuidByNickname(nickname)
   const player = uuid ? snapshot.players[uuid] : Object.values(snapshot.players).find(entry =>
     normalizeName(entry.nickname) === normalizeName(nickname)
   )
@@ -372,41 +540,49 @@ async function handleMinecraftProfileRequest(url, response) {
   }
 }
 
-const server = createServer((request, response) => {
-  try {
-    const url = new URL(request.url, 'http://localhost')
-    if (request.method !== 'GET') {
-      sendJson(response, 405, { error: 'Method not allowed' })
-    } else if (url.pathname === '/ranking-api/health') {
-      const snapshots = Object.fromEntries(periods.map(days => {
-        const snapshot = store.getSnapshot(days)
-        return [days, snapshot ? {
-          updatedAt: snapshot.updatedAt,
-          playerCount: snapshot.playerCount,
-          candidateCount: snapshot.candidateCount,
-          source: snapshot.source
-        } : null]
-      }))
-      sendJson(response, 200, { ok: true, jobs: Object.fromEntries(jobState), snapshots })
-    } else if (url.pathname === '/ranking-api/player') {
-      handlePlayerRequest(url, response)
-    } else if (url.pathname === '/ranking-api/minecraft-profile') {
-      void handleMinecraftProfileRequest(url, response)
-    } else {
-      sendJson(response, 404, { error: 'Not found' })
+export function createRankingHttpServer(rankingStore, jobs = new Map()) {
+  return createServer((request, response) => {
+    try {
+      const url = new URL(request.url, 'http://localhost')
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'Method not allowed' })
+      } else if (url.pathname === '/api/health' || url.pathname === '/ranking-api/health') {
+        const snapshots = Object.fromEntries(periods.map(days => {
+          const snapshot = rankingStore.getSnapshot(days)
+          return [days, snapshot ? {
+            updatedAt: snapshot.updatedAt,
+            playerCount: snapshot.playerCount,
+            candidateCount: snapshot.candidateCount,
+            source: snapshot.source
+          } : null]
+        }))
+        sendJson(response, 200, { ok: true, jobs: Object.fromEntries(jobs), snapshots })
+      } else if (url.pathname === '/api/player' || url.pathname === '/ranking-api/player') {
+        handlePlayerRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/paceman/all-data' || url.pathname === '/ranking-api/paceman/all-data') {
+        void handlePacemanAllDataRequest(url, response)
+      } else if (url.pathname === '/api/paceman/player-runs' || url.pathname === '/ranking-api/paceman/player-runs') {
+        void handlePacemanPlayerRunsRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/minecraft-profile' || url.pathname === '/ranking-api/minecraft-profile') {
+        void handleMinecraftProfileRequest(url, response)
+      } else {
+        sendJson(response, 404, { error: 'Not found' })
+      }
+    } catch (error) {
+      console.error('[rankings] Request failed:', error)
+      if (!response.headersSent) sendJson(response, 500, { error: 'Backend request failed' })
+      else response.end()
     }
-  } catch (error) {
-    console.error('[rankings] Request failed:', error)
-    if (!response.headersSent) sendJson(response, 500, { error: 'Ranking service request failed' })
-    else response.end()
-  }
-})
+  })
+}
 
 export function startRankingServer() {
-  const port = Number(process.env.RANKING_PORT || 3001)
-  const host = process.env.RANKING_HOST || '127.0.0.1'
+  store = new RankingStore(databasePath)
+  const server = createRankingHttpServer(store, jobState)
+  const port = Number(process.env.BACKEND_PORT || process.env.RANKING_PORT || 3001)
+  const host = process.env.BACKEND_HOST || process.env.RANKING_HOST || '127.0.0.1'
   server.listen(port, host, () => {
-    console.info(`[rankings] Listening on http://${host}:${port}`)
+    console.info(`[backend] Listening on http://${host}:${port}`)
   })
 
   runScheduledJob('period-1d', () => refreshPeriodSnapshot(1), periodRefreshIntervals.get(1))

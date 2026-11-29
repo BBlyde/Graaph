@@ -171,14 +171,24 @@ export class RankingStore {
     }
   }
 
-  *iterateRuns() {
+  *iterateRuns(uuids) {
+    const activeUuids = uuids === undefined
+      ? null
+      : [...new Set(uuids.map(uuid => String(uuid).trim().toLowerCase()))]
+    if (activeUuids && activeUuids.length === 0) return
+
     const names = new Map(this.getRunners().map(runner => [runner.uuid, runner.nickname]))
+    const where = activeUuids
+      ? `WHERE uuid IN (${activeUuids.map(() => '?').join(',')})`
+      : ''
     const statement = this.database.prepare(`
       SELECT uuid, run_json, last_updated
       FROM run_history
+      ${where}
       ORDER BY uuid, last_updated
     `)
-    for (const row of statement.iterate()) {
+    const rows = activeUuids ? statement.iterate(...activeUuids) : statement.iterate()
+    for (const row of rows) {
       const run = JSON.parse(row.run_json)
       yield {
         ...run,

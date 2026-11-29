@@ -1,23 +1,50 @@
-# Shared AA rankings service
+# Graaph backend service
 
-The service builds shared player rankings from Paceman AA data and stores its
-runner histories and snapshots in SQLite. It requires Node.js 22.5 or newer
-for the built-in `node:sqlite` module.
+The backend serves the frontend API, including player rankings, Paceman data,
+and Minecraft profile lookups. Its ranking service builds shared player
+rankings from Paceman AA data and stores runner histories and snapshots in
+SQLite. It requires Node.js 22.5 or newer for the built-in `node:sqlite` module.
 
 ## Local development
 
-Run the frontend and rankings service in separate terminals:
+Run the backend and frontend in separate terminals:
 
 ```sh
-npm run rankings
+npm run backend
 npm run dev
 ```
 
-The Vite development server proxies `/ranking-api` to the service on
+The Vite development server proxies `/api` to the service on
 `127.0.0.1:3001`. The first all-time refresh may take a while because it
-resolves the Totorewa AA RSG roster to Paceman UUIDs, then paginates through
-each runner's AA history. Check `http://127.0.0.1:3001/ranking-api/health` for
-job status and snapshot readiness.
+merges the Paceman and Totorewa AA/RSG runner lists, resolves identities using
+the runner mapping sheet, then paginates through each runner's AA history.
+Check `http://127.0.0.1:3001/api/health` for job status and snapshot readiness.
+
+The Player Page also loads Paceman data through this backend:
+
+- `/api/paceman/all-data?days=9999` returns the global AA export.
+- `/api/paceman/player-runs?nickname=<name>` serves a completed local history
+  from SQLite after syncing recent runs; if no complete local history exists,
+  it resolves the player and retrieves all history pages from Paceman.
+
+Paceman responses are cached in backend memory for four minutes (one minute
+for 24-hour exports), with concurrent identical requests shared between
+visitors. The player-history cache is bounded to 25 entries. The frontend
+caches responses for one minute in memory and IndexedDB. Paceman proxy
+responses use `Cache-Control: no-store`, so the browser HTTP cache does not add
+another freshness window.
+
+## Cache and request logs
+
+The browser console uses `[api:frontend]` for API calls and `[cache:frontend]`
+for local-cache decisions, including memory and IndexedDB hits.
+
+Backend output distinguishes `[cache:backend] HIT` from `MISS`,
+`SHARE_IN_FLIGHT`, and `STORE`. Paceman requests are not logged individually;
+rate-limit retries still produce `[upstream:paceman] RETRY` messages. Minecraft
+requests log their upstream calls and responses. Ranking requests log
+`[snapshot:sqlite] HIT` or `MISS` because they read persisted snapshots rather
+than the Paceman response cache.
 
 The service also resolves Minecraft profile names from UUIDs for leaderboard
 runner identities. These names are cached for 24 hours, requests are
@@ -31,34 +58,41 @@ configuration, the service also accepts `VITE_API_USERNAME` and
 
 Optional settings:
 
-- `RANKING_HOST` (default `127.0.0.1`)
-- `RANKING_PORT` (default `3001`)
+- `BACKEND_HOST` (default `127.0.0.1`)
+- `BACKEND_PORT` (default `3001`)
 - `GRAAPH_RANKINGS_DB` (default `ranking-data/rankings.sqlite`)
+
+`RANKING_HOST` and `RANKING_PORT` remain supported as fallback aliases.
 
 ## Data sources and refresh schedule
 
 - 24-hour, 7-day, and 30-day snapshots use Paceman AA `getAllData` exports.
   Their refresh intervals are 5 minutes, 6 hours, and 6 hours respectively.
-  The service rejects an export at the 10,000-row cap instead of publishing a
-  potentially incomplete snapshot.
-- All-time rankings use the union of UUIDs from the Paceman AA export and
-  Totorewa's AA RSG runner roster. Totorewa names are resolved through Paceman
-  `getPlayerInfo`; historical AA runs are fetched with `getAAPlayerRuns`.
-  The snapshot refreshes daily, while recently discovered runs are synced
-  during each refresh.
+  The backend uses these exports directly; it does not currently detect a
+  provider-side row cap.
+- All-time rankings build a deduplicated name roster from the Paceman AA
+  `getAllData(days=9999)` export and Totorewa's classic AA/RSG leaderboard.
+  Paceman's export currently returns 10,000 rows and is not paginated by this
+  backend. Names are mapped through the public runner sheet (column A to UUID
+  in column C); names absent from the sheet fall back to Paceman
+  `getPlayerInfo`. The selected UUIDs are used to fetch paginated histories
+  with `getAAPlayerRuns`; empty histories do not prevent the refresh. The
+  snapshot refreshes daily, while recently discovered runs are synced during
+  each refresh.
 - Failed refreshes retry after at most 5 minutes. Existing snapshots remain
   available while a refresh is running or after a refresh fails.
 
 All-time coverage is limited to runners discoverable through those two sources;
 it is not a guarantee of every historical AA runner.
 
-The `/ranking-api/player` response includes shared split checkpoint statistics,
+The `/api/player` response includes shared split checkpoint statistics,
 segment statistics for the split-average chart, and completion statistics.
 Ranks use shared scores across the same roster for each snapshot period.
 
 ## Production
 
-Run `npm run rankings` as a persistent Node.js service on the VPS. Configure
-the frontend's web server to proxy `/ranking-api/` to the service's local
+Run `npm run backend` as a persistent Node.js service on the VPS. Configure
+the frontend's web server to proxy `/api/` to the service's local
 address, and persist the SQLite directory across deployments. The Vite proxy
-is for development only.
+is for development only. The previous `/ranking-api/` routes remain available
+for compatibility.

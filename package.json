@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "rankings": "node backend/server.js",
+    "backend": "node backend/server.js",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test"

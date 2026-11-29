@@ -1,0 +1,64 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  collectRunnerCandidates,
+  parseRunnerIdentitySheet,
+  resolveRunnerIdentity
+} from '../backend/runnerIdentity.js'
+
+test('runner identity sheet maps column A names to column C UUIDs', () => {
+  const mappings = parseRunnerIdentitySheet([
+    'playername,temporary,uuid',
+    '"Runner, One",,d3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+    'Runner Two,,73FA5A48-F24F-49FD-86C7-4746C792D400'
+  ].join('\r\n'))
+
+  assert.equal(mappings.get('runner, one'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
+  assert.equal(mappings.get('runner two'), '73fa5a48-f24f-49fd-86c7-4746c792d400')
+})
+
+test('runner identity sheet rejects invalid and conflicting UUID mappings', () => {
+  assert.throws(
+    () => parseRunnerIdentitySheet('playername,temporary,uuid\nRunner,,not-a-uuid'),
+    /Invalid UUID/
+  )
+  assert.throws(
+    () => parseRunnerIdentitySheet([
+      'playername,temporary,uuid',
+      'Runner,,d3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+      'runner,,73fa5a48-f24f-49fd-86c7-4746c792d400'
+    ].join('\n')),
+    /Conflicting UUID mappings/
+  )
+})
+
+test('runner candidates merge AA and Totorewa names without case-insensitive duplicates', () => {
+  const candidates = collectRunnerCandidates(
+    [{ nickname: 'RunnerOne' }, { nickname: 'RunnerTwo' }, { nickname: 'RunnerOne' }],
+    ['runnerone', 'RunnerThree']
+  )
+
+  assert.equal(candidates.length, 3)
+  assert.equal(candidates[0].nickname, 'RunnerOne')
+  assert.deepEqual([...candidates[0].sources], ['aa', 'totorewa'])
+  assert.deepEqual([...candidates[2].sources], ['totorewa'])
+})
+
+test('sheet UUIDs take precedence and profile resolution is the fallback', async () => {
+  const sheetUuid = 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee'
+  const mappings = new Map([['runner', sheetUuid]])
+  let fallbackCalls = 0
+
+  const mapped = await resolveRunnerIdentity('Runner', mappings, async () => {
+    fallbackCalls++
+    return null
+  })
+  const fallback = await resolveRunnerIdentity('Other', mappings, async nickname => {
+    fallbackCalls++
+    return { uuid: 'profile-uuid', nickname }
+  })
+
+  assert.deepEqual(mapped, { uuid: sheetUuid, nickname: 'Runner' })
+  assert.deepEqual(fallback, { uuid: 'profile-uuid', nickname: 'Other' })
+  assert.equal(fallbackCalls, 1)
+})

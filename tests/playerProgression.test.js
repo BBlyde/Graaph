@@ -33,11 +33,14 @@ test('completion count includes only completed runs in the selected period', () 
   })
 })
 
-test('global Paceman data requests are shared and cached', async t => {
+test('global Paceman data uses a one-minute frontend cache', async t => {
   let fetchCount = 0
-  t.mock.method(globalThis, 'fetch', async () => {
+  let now = 1_000_000
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async input => {
     fetchCount++
-    return new Response(JSON.stringify({ data: [] }))
+    assert.equal(input, '/api/paceman/all-data?days=9999')
+    return new Response(JSON.stringify({ days: 9999, data: [] }))
   })
 
   const [first, second] = await Promise.all([
@@ -50,25 +53,22 @@ test('global Paceman data requests are shared and cached', async t => {
   assert.deepEqual(first, [])
   assert.deepEqual(second, [])
   assert.deepEqual(third, [])
+  now += 60_001
+  assert.deepEqual(await fetchDataPacemanApi(), [])
+  assert.equal(fetchCount, 2)
 })
 
-test('player run history is cached by normalized nickname', async t => {
+test('player run history shares the one-minute frontend cache by normalized name', async t => {
   let fetchCount = 0
   t.mock.method(globalThis, 'fetch', async input => {
     fetchCount++
-    const { pathname } = new URL(input, 'http://localhost')
-    if (pathname.endsWith('/getPlayerInfo/')) {
-      return new Response(JSON.stringify({
-        runner: { nick: 'CacheTester', id: 'cache-player-id' }
-      }))
-    }
-    if (pathname.endsWith('/getAAPlayerRuns/')) {
-      return new Response(JSON.stringify({
-        rows: [{ lastUpdated: 1704067200000 }],
-        hasMore: false
-      }))
-    }
-    throw new Error(`Unexpected request: ${pathname}`)
+    const url = new URL(input, 'http://localhost')
+    assert.equal(url.pathname, '/api/paceman/player-runs')
+    assert.equal(url.searchParams.get('nickname').toLowerCase(), 'cachetester')
+    return new Response(JSON.stringify({
+      nickname: 'CacheTester',
+      runs: [{ insertTime: new Date(1704067200000).toISOString() }]
+    }))
   })
 
   const [first, second] = await Promise.all([
@@ -76,7 +76,7 @@ test('player run history is cached by normalized nickname', async t => {
     fetchPlayerRunHistory('cachetester')
   ])
 
-  assert.equal(fetchCount, 2)
+  assert.equal(fetchCount, 1)
   assert.equal(first[0].nickname, 'CacheTester')
   assert.equal(second[0].nickname, 'cachetester')
   assert.equal(first[0].insertTime, new Date(1704067200000).toISOString())
@@ -94,6 +94,19 @@ test('period split statistics do not calculate local leaderboard ranks', () => {
   const stats = playerData[0].target.nether
   assert.equal(stats.avg, 180000)
   assert.deepEqual(playerData.slice(1), [{}, {}, {}, {}])
+})
+
+test('trimmed split stats include zero-count defaults before player history loads', () => {
+  const playerData = getPlayerDataByDay([], 1, 'target')
+  const trimmedData = trimAllDataByPlayerId(playerData, 'target')
+
+  assert.deepEqual(trimmedData.data.nether, {
+    sum: 0,
+    avg: undefined,
+    fastest: undefined,
+    counter: 0
+  })
+  assert.equal(trimmedData.data.credits.counter, 0)
 })
 
 test('period stats exclude runs with credits but no elytra', () => {
@@ -180,6 +193,22 @@ test('combined period stats retain each period’s averages and segment runs', (
   assert.equal(stats.segmentStats.overworld.avgAT.fastest, 180000)
 })
 
+test('player segment averages use the same runs as their segment counters', () => {
+  const insertTime = new Date().toISOString()
+  const stats = getPlayerStatsForAllPeriods([
+    { nickname: 'Target', insertTime, nether: 180_000 },
+    { nickname: 'Target', insertTime, nether: 220_000, bastion: 300_000 }
+  ], 'target')
+
+  assert.equal(stats.segmentStats.nether.avgAT.counter, 1)
+  assert.equal(stats.segmentStats.nether.avgAT.avg, 80_000)
+  assert.equal(stats.segmentStats.nether.avgAT.fastest, 80_000)
+  assert.equal(stats.segmentTimes.nether.avgAT[0], 80_000)
+  assert.equal(stats.splitData.nether.avgAT, 200_000)
+  assert.equal(stats.splitData.bastion.avgAT, 300_000)
+  assert.equal(stats.segmentStats.nether.avgAT.sum, undefined)
+})
+
 test('progression keeps only strictly improving times in chronological order for each runner', async t => {
   const csv = [
     'Date,Runner,IGT,Link,Status',
@@ -222,7 +251,7 @@ test('leaderboard runners resolve matched UUIDs and preserve unmatched player na
         runs: [{ place: 1, players: ['OldRunner', 'UnmappedRunner'], completionTime: '1:23' }]
       }))
     }
-    if (url.pathname.endsWith('/ranking-api/minecraft-profile')) {
+    if (url.pathname.endsWith('/api/minecraft-profile')) {
       assert.equal(url.searchParams.get('uuid'), '33475ce5-e208-45cb-8ba9-7a3e08fc46b8')
       return new Response(JSON.stringify({ name: 'CurrentName' }))
     }
@@ -233,7 +262,7 @@ test('leaderboard runners resolve matched UUIDs and preserve unmatched player na
 
   assert.deepEqual(result.players, ['CurrentName', 'UnmappedRunner'])
   assert.deepEqual(requestedUrls.sort(), [
-    '/ranking-api/minecraft-profile',
+    '/api/minecraft-profile',
     '/secure-api/api/leaderboard/all',
     '/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export'
   ].sort())

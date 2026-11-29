@@ -75,7 +75,7 @@ const tooltipTransform = computed(() => {
 })
 
 function formatRank(rank) {
-    return rank == null ? '—' : `#${rank}`
+    return rank == null ? '-' : `#${rank}`
 }
 
 function formatConversion(rate) {

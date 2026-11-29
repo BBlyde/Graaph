@@ -1,4 +1,5 @@
 const profileCacheTtlMs = 24 * 60 * 60 * 1000
+const profileCacheMaxEntries = 1_000
 const profileRequestIntervalMs = 1_000
 const profileMaxRetries = 4
 const profileCache = new Map()
@@ -27,12 +28,19 @@ async function requestMinecraftProfileName(uuid) {
     if (wait > 0) await delay(wait)
     lastProfileRequestAt = Date.now()
 
+    const startedAt = Date.now()
+    console.info(`[upstream:minecraft] GET attempt=${attempt + 1} uuid=${uuid}`)
     const response = await fetch(
       `https://sessionserver.mojang.com/session/minecraft/profile/${uuid}`,
       { signal: AbortSignal.timeout(10_000) }
     )
+    console.info(
+      `[upstream:minecraft] RESPONSE status=${response.status} durationMs=${Date.now() - startedAt} uuid=${uuid}`
+    )
     if (response.status === 429 && attempt < profileMaxRetries) {
-      await delay(getRetryDelay(response, attempt))
+      const retryDelayMs = getRetryDelay(response, attempt)
+      console.warn(`[upstream:minecraft] RETRY delayMs=${retryDelayMs} uuid=${uuid}`)
+      await delay(retryDelayMs)
       attempt++
       continue
     }
@@ -54,19 +62,50 @@ export async function getMinecraftProfileNameByUuid(uuid) {
     throw new Error('Invalid Minecraft profile UUID')
   }
 
+  const now = Date.now()
+  let expiredCount = 0
+  for (const [cachedUuid, cachedProfile] of profileCache) {
+    if (cachedProfile.expiresAt <= now) {
+      profileCache.delete(cachedUuid)
+      expiredCount++
+    }
+  }
+  if (expiredCount > 0) {
+    console.info(`[cache:backend] PRUNE minecraft-profile expiredEntries=${expiredCount}`)
+  }
+
   const cachedProfile = profileCache.get(normalizedUuid)
-  if (cachedProfile && cachedProfile.expiresAt > Date.now()) return cachedProfile.name
+  if (cachedProfile && cachedProfile.expiresAt > now) {
+    profileCache.delete(normalizedUuid)
+    profileCache.set(normalizedUuid, cachedProfile)
+    console.info(`[cache:backend] HIT minecraft-profile uuid=${normalizedUuid}`)
+    return cachedProfile.name
+  }
+  if (cachedProfile) profileCache.delete(normalizedUuid)
 
   const pendingRequest = profileRequests.get(normalizedUuid)
-  if (pendingRequest) return pendingRequest
+  if (pendingRequest) {
+    console.info(`[cache:backend] SHARE_IN_FLIGHT minecraft-profile uuid=${normalizedUuid}`)
+    return pendingRequest
+  }
 
+  console.info(`[cache:backend] MISS minecraft-profile uuid=${normalizedUuid}`)
   const queuedRequest = profileRequestQueue.then(() => requestMinecraftProfileName(normalizedUuid))
   profileRequestQueue = queuedRequest.catch(() => {})
   const request = queuedRequest.then(name => {
+    profileCache.delete(normalizedUuid)
     profileCache.set(normalizedUuid, {
       name,
       expiresAt: Date.now() + profileCacheTtlMs
     })
+    console.info(
+      `[cache:backend] STORE minecraft-profile uuid=${normalizedUuid} ttlMs=${profileCacheTtlMs}`
+    )
+    while (profileCache.size > profileCacheMaxEntries) {
+      const oldestUuid = profileCache.keys().next().value
+      profileCache.delete(oldestUuid)
+      console.info(`[cache:backend] EVICT minecraft-profile uuid=${oldestUuid}`)
+    }
     return name
   })
 

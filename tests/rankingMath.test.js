@@ -53,6 +53,25 @@ test('shared rankings use one period, the AA eligibility filter, and shared tie 
   assert.equal(snapshot.players['uuid-dormant'].splits.nether.counter, 0)
 })
 
+test('segment averages use only runs containing both adjacent checkpoints', () => {
+  const now = Date.parse('2026-11-28T00:00:00.000Z')
+  const insertTime = new Date(now - 60 * 60 * 1000).toISOString()
+  const snapshot = buildSharedRankings([
+    { uuid: 'uuid-target', nickname: 'Target', insertTime, nether: 180_000 },
+    { uuid: 'uuid-target', nickname: 'Target', insertTime, nether: 220_000, bastion: 300_000 }
+  ], {
+    days: 1,
+    now,
+    candidates: [{ uuid: 'uuid-target', nickname: 'Target' }]
+  })
+
+  const netherSegment = snapshot.players['uuid-target'].segments.nether
+  assert.equal(netherSegment.counter, 1)
+  assert.equal(netherSegment.fastest, 80_000)
+  assert.equal(netherSegment.avg, 80_000)
+  assert.equal(netherSegment.sum, undefined)
+})
+
 test('shared rankings reject unsupported periods', () => {
   assert.throws(() => buildSharedRankings([], { days: 365 }), /Unsupported ranking period/)
 })

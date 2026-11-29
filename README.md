@@ -1,8 +1,7 @@
 # ROADMAP
 P0
-backend pas traquer par git?
 vérifier les données cohérences entres les splits des graphs
-playerpage: graph des rankings par split pour la période (avg et fastest) ?
+playerpage: SPLIT RANKINGS : graph des rankings par split pour la période (avg et fastest) en linechart ou radar chart?
 sur le troisieme graph comprendre la différence du nombre de nether et de bastion
 fix données entre graph 3 et 5
 filtrer data incohérentes avec des conditions spécifiques : feinberg fastest end exits, cro slowest bastion

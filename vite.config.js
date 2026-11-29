@@ -25,20 +25,15 @@ export default defineConfig({
     },
   },
   server: {
+    host: '127.0.0.1',
     proxy: {
-      '/ranking-api': {
+      '/api': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true
       },
-      '/api': {
-        target: 'https://paceman.gg',
-        changeOrigin: true,
-        rewrite: path => path.replace(/^\/api/, '/stats/aa/api')
-      },
-      '/paceman-stats-api': {
-        target: 'https://paceman.gg',
-        changeOrigin: true,
-        rewrite: path => path.replace(/^\/paceman-stats-api/, '/stats/api')
+      '/ranking-api': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true
       },
       '/minecraft-api': {
         target: 'https://api.minecraftservices.com',

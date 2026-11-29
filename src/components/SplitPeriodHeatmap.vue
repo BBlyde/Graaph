@@ -44,7 +44,7 @@
 import { computed } from 'vue'
 
 const props = defineProps({
-    splitData: {
+    checkpointData: {
         type: Object,
         required: true
     }
@@ -57,29 +57,18 @@ const periods = [
     { label: 'All Time', key: 'avgAT' }
 ]
 const splits = [
-    { label: 'Overworld', key: 'overworld' },
-    { label: 'Nether', key: 'nether' },
-    { label: 'Bastion', key: 'bastion' },
-    { label: 'Fortress', key: 'fortress' },
-    { label: 'Stronghold', key: 'stronghold' },
-    { label: 'End', key: 'end' },
-    { label: 'Outer End', key: 'elytra' }
+    { label: 'Overworld', key: 'nether' },
+    { label: 'Nether', key: 'bastion' },
+    { label: 'Bastion', key: 'fortress' },
+    { label: 'Fortress', key: 'stronghold' },
+    { label: 'Stronghold', key: 'end' },
+    { label: 'End', key: 'elytra' },
+    { label: 'Outer End', key: 'credits' }
 ]
 const colorStops = [[22, 101, 52], [133, 77, 14], [159, 18, 57]]
 
 const heatmapRows = computed(() => splits.map(split => {
-    const splitIndex = splits.findIndex(item => item.key === split.key)
-    const values = periods.map(period => {
-        let cumulativeTime = 0
-
-        for (let index = 0; index <= splitIndex; index++) {
-            const splitTime = props.splitData[splits[index].key][period.key]
-            if (!Number.isFinite(splitTime)) return undefined
-            cumulativeTime += splitTime
-        }
-
-        return cumulativeTime
-    })
+    const values = periods.map(period => props.checkpointData[split.key]?.[period.key])
     const availableValues = values.filter(Number.isFinite)
     const min = availableValues.length ? Math.min(...availableValues) : 0
     const max = availableValues.length ? Math.max(...availableValues) : 0

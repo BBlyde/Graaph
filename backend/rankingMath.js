@@ -68,6 +68,7 @@ export function buildSharedRankings(runs, {
         },
         segments: Object.fromEntries(segmentNames.map(segment => [segment, {
           counter: 0,
+          sum: 0,
           fastest: Infinity
         }])),
         splits: Object.fromEntries(splitNames.map(split => [split, {
@@ -128,6 +129,7 @@ export function buildSharedRankings(runs, {
       if (!Number.isFinite(end) || !Number.isFinite(start) || end <= start) continue
       const stats = player.segments[segmentNames[index]]
       stats.counter++
+      stats.sum += end - start
       stats.fastest = Math.min(stats.fastest, end - start)
     }
   }
@@ -200,12 +202,8 @@ export function buildSharedRankings(runs, {
 
   for (const player of playerEntries) {
     segmentNames.forEach((segment, index) => {
-      const currentAverage = player.splits[splitNames[index]].avg
-      const previousAverage = index > 0 ? player.splits[splitNames[index - 1]].avg : 0
       const stats = player.segments[segment]
-      stats.avg = Number.isFinite(currentAverage) && Number.isFinite(previousAverage)
-        ? currentAverage - previousAverage
-        : undefined
+      stats.avg = stats.counter > 0 ? stats.sum / stats.counter : undefined
       stats.fastest = Number.isFinite(stats.fastest) ? stats.fastest : undefined
       stats.conversion = index > 0 && player.segments[segmentNames[index - 1]].counter > 0
         ? stats.counter / player.segments[segmentNames[index - 1]].counter * 100
@@ -273,7 +271,10 @@ export function buildSharedRankings(runs, {
           const { sum, ...stats } = player.completions
           return stats
         })(),
-        segments: player.segments,
+        segments: Object.fromEntries(segmentNames.map(segment => {
+          const { sum, ...stats } = player.segments[segment]
+          return [segment, stats]
+        })),
         splits: Object.fromEntries(splitNames.map(split => {
           const { sum, ...stats } = player.splits[split]
           return [split, stats]
