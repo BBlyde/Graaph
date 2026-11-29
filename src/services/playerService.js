@@ -1,5 +1,6 @@
 const progressionSheetUrl = 'https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/gviz/tq?tqx=out:csv&gid=735237004'
 const leaderboardRunnersSheetUrl = 'https://docs.google.com/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export?format=csv&gid=0'
+const leaderboardPlayerNameBatchSize = 20
 const responseCacheEnabled = true
 const responseCache = new Map()
 const responseCacheTtlMs = 60_000
@@ -216,9 +217,10 @@ export async function fetchPlayerProgression(nickname) {
   }
 
   const requestedPlayer = nickname.trim().toLowerCase()
+  const requestedPlayers = await getMappedPlayerNames(requestedPlayer)
   let bestTime = Infinity
   return rows
-    .filter(row => row[columns.Runner]?.trim().toLowerCase() === requestedPlayer)
+    .filter(row => requestedPlayers.has(row[columns.Runner]?.trim().toLowerCase()))
     .map(row => {
       const timestamp = parseSheetDate(row[columns.Date] ?? '')
       const time = parseSheetDuration(row[columns.IGT] ?? '')
@@ -389,47 +391,93 @@ async function fetchLeaderboardSearchResults(nickname) {
 }
 
 async function fetchLeaderboardRunnerMappings() {
-  return getCachedRequest('leaderboard:runner-mappings', async () => {
+  return getCachedRequest('leaderboard:runner-mappings:v4', async () => {
     const response = await fetch(leaderboardRunnersSheetUrl)
     if (!response.ok) throw new Error(`Leaderboard runners sheet error (${response.status})`)
 
     const rows = parseCsvRows(await response.text())
     const headers = rows.shift()?.map(value => value.trim())
-    if (!headers) throw new Error('Invalid leaderboard runners sheet response')
-
     const normalizeHeader = value => value.replace(/^\uFEFF/, '').trim().toLowerCase()
     if (
+      !headers ||
       normalizeHeader(headers[0] ?? '') !== 'input api toto' ||
       normalizeHeader(headers[2] ?? '') !== 'uuid'
     ) {
       throw new Error('Invalid leaderboard runners sheet columns')
     }
 
-    const mappings = new Map()
+    const uuidByName = new Map()
+    const apiNamesByUuid = new Map()
+    const currentNamesByUuid = new Map()
     for (const row of rows) {
-      const name = row[0]?.trim()
+      const apiName = row[0]?.trim()
+      const currentName = row[1]?.trim()
       const uuid = row[2]?.trim()
-      if (!name || !uuid) throw new Error('Invalid runner in leaderboard runners sheet')
+      if (!apiName || !uuid) throw new Error('Invalid runner in leaderboard runners sheet')
       if (!/^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(uuid)) {
         throw new Error('Invalid runner UUID in leaderboard runners sheet')
       }
-      mappings.set(name.toLowerCase(), { uuid })
+      const normalizedUuid = uuid.toLowerCase()
+      uuidByName.set(apiName.toLowerCase(), normalizedUuid)
+      if (currentName) {
+        uuidByName.set(currentName.toLowerCase(), normalizedUuid)
+        currentNamesByUuid.set(normalizedUuid, currentName)
+      }
+      const apiNames = apiNamesByUuid.get(normalizedUuid) ?? []
+      apiNames.push(apiName)
+      apiNamesByUuid.set(normalizedUuid, apiNames)
     }
-    return mappings
+    return { uuidByName, apiNamesByUuid, currentNamesByUuid }
   })
 }
 
-export async function getMinecraftProfileNameByUuid(uuid) {
-  const params = new URLSearchParams({ uuid })
-  const requestUrl = `/api/minecraft-profile?${params}`
-  console.info(`[api:frontend] GET ${requestUrl}`)
-  const response = await fetch(requestUrl)
-  if (!response.ok) throw new Error(`Minecraft profile API error (${response.status})`)
-  const profile = await response.json()
-  if (typeof profile.name !== 'string' || !profile.name.trim()) {
-    throw new Error('Invalid Minecraft profile API response')
+async function getMappedPlayerNames(nickname) {
+  const runnerMappings = await fetchLeaderboardRunnerMappings()
+  const uuid = runnerMappings.uuidByName.get(nickname.trim().toLowerCase())
+  if (!uuid) return new Set([nickname.trim().toLowerCase()])
+  return new Set([...runnerMappings.uuidByName]
+    .filter(([, mappedUuid]) => mappedUuid === uuid)
+    .map(([name]) => name))
+}
+
+async function fetchPacemanCurrentNames(nicknames) {
+  const uniqueNicknames = [...new Map(
+    nicknames.map(nickname => [nickname.trim().toLowerCase(), nickname.trim()])
+  ).values()]
+  const batches = []
+  for (let index = 0; index < uniqueNicknames.length; index += leaderboardPlayerNameBatchSize) {
+    batches.push(uniqueNicknames.slice(index, index + leaderboardPlayerNameBatchSize))
   }
-  return profile.name.trim()
+
+  const resolvedBatches = await Promise.all(batches.map(batch => {
+    const cacheKey = `leaderboard:paceman-player-names:${batch.join(',')}`
+    return getCachedRequest(cacheKey, async () => {
+      const params = new URLSearchParams({ names: batch.join(',') })
+      const response = await fetch(`/api/paceman/players?${params}`)
+      if (!response.ok) throw new Error(`Paceman player names API error (${response.status})`)
+      const data = await response.json()
+      if (!Array.isArray(data.players) || data.players.length !== batch.length) {
+        throw new Error('Invalid Paceman player names API response')
+      }
+
+      return data.players.map((player, index) => {
+        if (
+          player?.requestedName !== batch[index] ||
+          (player.currentName !== null &&
+            (typeof player.currentName !== 'string' || !player.currentName.trim()))
+        ) {
+          throw new Error('Invalid Paceman player name')
+        }
+        return player
+      })
+    })
+  }))
+
+  return new Map(resolvedBatches.flat().flatMap(player =>
+    player.currentName
+      ? [[player.requestedName.toLowerCase(), player.currentName]]
+      : []
+  ))
 }
 
 export async function getAllLeaderboardData(board = 'aa') {
@@ -437,10 +485,7 @@ export async function getAllLeaderboardData(board = 'aa') {
     throw new Error('Invalid leaderboard board')
   }
   const apiBoard = board === 'aa' ? 'rsg' : board
-  const [response, runnerMappings] = await Promise.all([
-    fetch(`/secure-api/api/leaderboard/all?cat=aa&board=${encodeURIComponent(apiBoard)}`),
-    fetchLeaderboardRunnerMappings()
-  ])
+  const response = await fetch(`/secure-api/api/leaderboard/all?cat=aa&board=${encodeURIComponent(apiBoard)}`)
   if (!response.ok) throw new Error(`Leaderboard API error (${response.status})`)
   const data = await response.json()
   if (!Array.isArray(data.runs)) throw new Error('Invalid leaderboard API response')
@@ -462,32 +507,49 @@ export async function getAllLeaderboardData(board = 'aa') {
     }
   })
 
-  const matchedUuids = new Set(runs.flatMap(run =>
-    run.players
-      .map(player => runnerMappings.get(player.trim().toLowerCase())?.uuid)
-      .filter(Boolean)
-  ))
-  const currentNames = new Map(await Promise.all(
-    [...matchedUuids].map(async uuid => [uuid, await getMinecraftProfileNameByUuid(uuid)])
-  ))
-
+  const nicknames = [...new Set(runs.flatMap(run => run.players))]
+  const runnerMappings = await fetchLeaderboardRunnerMappings()
+  const pacemanNicknames = nicknames.filter(nickname => {
+    const uuid = runnerMappings.uuidByName.get(nickname.trim().toLowerCase())
+    return !uuid || !runnerMappings.currentNamesByUuid.get(uuid)
+  })
+  const currentNames = await fetchPacemanCurrentNames(pacemanNicknames)
   return runs.map(run => ({
     ...run,
     players: run.players.map(player => {
-      const uuid = runnerMappings.get(player.trim().toLowerCase())?.uuid
-      return uuid ? currentNames.get(uuid) : player
+      const requestedName = player.trim().toLowerCase()
+      const uuid = runnerMappings.uuidByName.get(requestedName)
+      const sheetCurrentName = uuid
+        ? runnerMappings.currentNamesByUuid.get(uuid)
+        : undefined
+      return sheetCurrentName ?? currentNames.get(requestedName) ?? player
     })
   }))
 }
 
 export async function getDataLeaderboardByPlayer(nickname) {
-  const results = await fetchLeaderboardSearchResults(nickname)
-  if (results.length === 0) return null
-
   const requestedPlayer = nickname.trim().toLowerCase()
-  const matchingResult = results.find(result =>
+  const results = await fetchLeaderboardSearchResults(nickname)
+  let matchingResult = results.find(result =>
     result.run.players.some(player => player.trim().toLowerCase() === requestedPlayer)
   )
+  if (!matchingResult) {
+    const runnerMappings = await fetchLeaderboardRunnerMappings()
+    const requestedUuid = runnerMappings.uuidByName.get(requestedPlayer)
+    if (!requestedUuid) return null
+
+    const aliases = runnerMappings.apiNamesByUuid.get(requestedUuid) ?? []
+    const aliasResults = await Promise.all(
+      aliases
+        .filter(alias => alias.trim().toLowerCase() !== requestedPlayer)
+        .map(fetchLeaderboardSearchResults)
+    )
+    matchingResult = [...results, ...aliasResults.flat()].find(result =>
+      result.run.players.some(player => {
+        return runnerMappings.uuidByName.get(player.trim().toLowerCase()) === requestedUuid
+      })
+    )
+  }
   if (!matchingResult) return null
 
   const run = matchingResult.run

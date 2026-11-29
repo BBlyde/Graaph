@@ -82,9 +82,16 @@ test('Paceman proxy routes disable browser HTTP caching', async t => {
       })
     }
     if (url.pathname.includes('getPlayerInfo')) {
-      return new Response(JSON.stringify({
-        runner: { nick: 'CacheTester', id: '11111111-2222-4333-8444-555555555555' }
-      }), {
+      const nicknames = url.searchParams.get('names')?.split(',') ?? []
+      const players = Object.fromEntries(nicknames.map(nickname => [
+        nickname.toLowerCase(),
+        nickname === 'OldRunner'
+          ? { nick: 'CurrentRunner', id: '11111111-2222-4333-8444-555555555555' }
+          : nickname === 'CacheTester'
+            ? { nick: nickname, id: '11111111-2222-4333-8444-555555555555' }
+            : {}
+      ]))
+      return new Response(JSON.stringify(players), {
         headers: { 'Content-Type': 'application/json' }
       })
     }
@@ -121,6 +128,33 @@ test('Paceman proxy routes disable browser HTTP caching', async t => {
     `${baseUrl}/api/paceman/player-runs?nickname=CacheTester`
   )
   assert.equal(playerRunsResponse.headers.get('cache-control'), 'no-store')
+
+  const playersResponse = await originalFetch(
+    `${baseUrl}/api/paceman/players?names=OldRunner%2CUnmappedRunner`
+  )
+  assert.equal(playersResponse.status, 200)
+  assert.equal(playersResponse.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await playersResponse.json(), {
+    players: [
+      { requestedName: 'OldRunner', currentName: 'CurrentRunner' },
+      { requestedName: 'UnmappedRunner', currentName: null }
+    ]
+  })
+
+  const cachedPlayersResponse = await originalFetch(
+    `${baseUrl}/api/paceman/players?names=UnmappedRunner%2ColdRunner`
+  )
+  assert.deepEqual(await cachedPlayersResponse.json(), {
+    players: [
+      { requestedName: 'UnmappedRunner', currentName: null },
+      { requestedName: 'oldRunner', currentName: 'CurrentRunner' }
+    ]
+  })
+
+  const oversizedBatchResponse = await originalFetch(
+    `${baseUrl}/api/paceman/players?names=${Array(21).fill('Runner').join('%2C')}`
+  )
+  assert.equal(oversizedBatchResponse.status, 400)
 })
 
 test('complete local player history only syncs recent runs on a cache miss', async t => {

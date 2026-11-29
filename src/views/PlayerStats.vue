@@ -367,7 +367,6 @@ const fetchPlayer = async (id, day) => {
     } else {
       playerRuns = playerRunsResult.runs
     }
-    const hasPlayerRuns = playerRuns.length > 0
     const lastRun = playerRuns.reduce((latest, run) =>
       !latest || run.insertTime > latest ? run.insertTime : latest, null)
     netherEntries.value = playerRuns.filter(run =>
@@ -404,7 +403,7 @@ const fetchPlayer = async (id, day) => {
 
     if ('error' in leaderboardResult) {
       console.error('Unable to load leaderboard:', leaderboardResult.error)
-    } else if (hasPlayerRuns || progressionRecords.value.length > 0) {
+    } else {
       nextAdvancedData.place = leaderboardResult.leaderboard?.place
       nextAdvancedData.completionTime = leaderboardResult.leaderboard?.completionTime
     }
@@ -416,7 +415,7 @@ const fetchPlayer = async (id, day) => {
     }
   } catch (e) {
     console.error('Unable to load player statistics:', e)
-    if (request === latestRequest) error.value = 'Unable to load player statistics. Please try again later.'
+    if (request === latestRequest) error.value = 'Unable to load player statistics.'
   } finally {
     if (request === latestRequest) {
       loading.value = false

@@ -220,52 +220,103 @@ test('progression keeps only strictly improving times in chronological order for
     '06 Jan 2025,Alpha,1:40:00,,Verified',
     '01 Jan 2025,Beta,3:00:00,,Verified',
     '02 Jan 2025,Beta,3:00:00,,Verified',
-    '03 Jan 2025,Beta,2:00:00,,Verified'
+    '03 Jan 2025,Beta,2:00:00,,Verified',
+    '29 Nov 2026,Frankey32,3:30:19,,Verified'
   ].join('\n')
-  t.mock.method(globalThis, 'fetch', async () => new Response(csv))
+  const runnerMappings = [
+    'Input API Toto,Current name,UUID',
+    'Frankey32,Fr4nkey,11111111-2222-4333-8444-555555555555',
+    'Coosh,Coosh02,22222222-3333-4444-8555-666666666666'
+  ].join('\n')
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = String(input)
+    return new Response(url.includes('/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/')
+      ? runnerMappings
+      : csv)
+  })
 
   const alpha = await fetchPlayerProgression(' alpha ')
   const beta = await fetchPlayerProgression('BETA')
   const missing = await fetchPlayerProgression('unknown')
+  const renamed = await fetchPlayerProgression('Fr4nkey')
 
   assert.deepEqual(alpha.map(record => record.time), [7200000, 6300000, 5400000])
   assert.deepEqual(alpha.map(record => new Date(record.timestamp).getUTCDate()), [1, 3, 5])
   assert.deepEqual(beta.map(record => record.time), [10800000, 7200000])
   assert.deepEqual(missing, [])
+  assert.deepEqual(renamed.map(record => record.time), [12619000])
 })
 
-test('leaderboard runners resolve matched UUIDs and preserve unmatched player names', async t => {
-  const csv = [
-    'INPUT API TOTO,IGN TEMPORAIRE,uuid',
-    ' oldrunner ,TemporaryName,33475ce5-e208-45cb-8ba9-7a3e08fc46b8'
-  ].join('\n')
+test('leaderboard data prefers sheet remaps and falls back to Paceman names', async t => {
   const requestedUrls = []
   t.mock.method(globalThis, 'fetch', async input => {
     const url = new URL(input, 'http://localhost')
     requestedUrls.push(url.pathname)
-    if (url.pathname.endsWith('/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export')) {
-      return new Response(csv)
-    }
     if (url.pathname.endsWith('/leaderboard/all')) {
       return new Response(JSON.stringify({
-        runs: [{ place: 1, players: ['OldRunner', 'UnmappedRunner'], completionTime: '1:23' }]
+        runs: [{ place: 1, players: ['Coosh', 'PacemanRunner', 'UnmappedRunner'], completionTime: '1:23' }]
       }))
     }
-    if (url.pathname.endsWith('/api/minecraft-profile')) {
-      assert.equal(url.searchParams.get('uuid'), '33475ce5-e208-45cb-8ba9-7a3e08fc46b8')
-      return new Response(JSON.stringify({ name: 'CurrentName' }))
+    if (url.hostname === 'docs.google.com') {
+      return new Response([
+        'INPUT API TOTO,IGN TEMPORAIRE,uuid',
+        'Coosh,Coosh02,11111111-2222-4333-8444-555555555555'
+      ].join('\n'))
+    }
+    if (url.pathname === '/api/paceman/players') {
+      assert.equal(url.searchParams.get('names'), 'PacemanRunner,UnmappedRunner')
+      return new Response(JSON.stringify({
+        players: [
+          { requestedName: 'PacemanRunner', currentName: 'PacemanCurrentName' },
+          { requestedName: 'UnmappedRunner', currentName: null }
+        ]
+      }))
     }
     throw new Error(`Unexpected request: ${url.pathname}`)
   })
 
   const [result] = await getAllLeaderboardData()
 
-  assert.deepEqual(result.players, ['CurrentName', 'UnmappedRunner'])
-  assert.deepEqual(requestedUrls.sort(), [
-    '/api/minecraft-profile',
-    '/secure-api/api/leaderboard/all',
-    '/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export'
-  ].sort())
+  assert.deepEqual(result.players, ['Coosh02', 'PacemanCurrentName', 'UnmappedRunner'])
+  assert.ok(requestedUrls.includes('/secure-api/api/leaderboard/all'))
+  assert.ok(requestedUrls.includes('/api/paceman/players'))
+})
+
+test('leaderboard name lookups are split into batches of 20', async t => {
+  const nicknames = Array.from({ length: 21 }, (_, index) => `Runner${index}`)
+  const requestedBatches = []
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input, 'http://localhost')
+    if (url.hostname === 'docs.google.com') {
+      return new Response('INPUT API TOTO,IGN TEMPORAIRE,uuid')
+    }
+    if (url.pathname.endsWith('/leaderboard/all')) {
+      return new Response(JSON.stringify({
+        runs: nicknames.map((player, index) => ({
+          place: index + 1,
+          players: [player],
+          completionTime: '1:23'
+        }))
+      }))
+    }
+    if (url.pathname === '/api/paceman/players') {
+      const batch = url.searchParams.get('names').split(',')
+      requestedBatches.push(batch)
+      return new Response(JSON.stringify({
+        players: batch.map(requestedName => ({
+          requestedName,
+          currentName: `Current${requestedName}`
+        }))
+      }))
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`)
+  })
+
+  const runs = await getAllLeaderboardData()
+
+  assert.deepEqual(requestedBatches.map(batch => batch.length), [20, 1])
+  assert.equal(runs.length, 21)
+  assert.equal(runs[20].players[0], 'CurrentRunner20')
 })
 
 test('segment distributions include each run’s Outer End time', () => {

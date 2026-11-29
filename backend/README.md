@@ -26,6 +26,9 @@ The Player Page also loads Paceman data through this backend:
 - `/api/paceman/player-runs?nickname=<name>` serves a completed local history
   from SQLite after syncing recent runs; if no complete local history exists,
   it resolves the player and retrieves all history pages from Paceman.
+- `/api/paceman/players?names=<name1,name2>` resolves current nicknames via
+  Paceman `getPlayerInfo` in batches of up to 20. Unmatched names are returned
+  without a current nickname.
 
 Paceman responses are cached in backend memory for four minutes (one minute
 for 24-hour exports), with concurrent identical requests shared between
@@ -46,8 +49,11 @@ requests log their upstream calls and responses. Ranking requests log
 `[snapshot:sqlite] HIT` or `MISS` because they read persisted snapshots rather
 than the Paceman response cache.
 
-The service also resolves Minecraft profile names from UUIDs for leaderboard
-runner identities. These names are cached for 24 hours, requests are
+The leaderboard uses names already present in the runner sheet directly, then
+uses the batched Paceman lookup above (maximum 20 unmatched names per request)
+for remaining runners. It no longer waits for one Mojang request per runner.
+The separate `/api/minecraft-profile?uuid=<uuid>` endpoint remains available
+for individual UUID lookups. Those names are cached for 24 hours, requests are
 throttled, and rate-limit responses are retried according to Mojang's
 `Retry-After` header when available.
 
@@ -73,8 +79,9 @@ Optional settings:
 - All-time rankings build a deduplicated name roster from the Paceman AA
   `getAllData(days=9999)` export and Totorewa's classic AA/RSG leaderboard.
   Paceman's export currently returns 10,000 rows and is not paginated by this
-  backend. Names are mapped through the public runner sheet (column A to UUID
-  in column C); names absent from the sheet fall back to Paceman
+  backend. Names in the public runner sheet's columns A and B map to the UUID
+  in column C, preserving both API aliases and current runner names. Names
+  absent from the sheet fall back to Paceman
   `getPlayerInfo`. The selected UUIDs are used to fetch paginated histories
   with `getAAPlayerRuns`; empty histories do not prevent the refresh. The
   snapshot refreshes daily, while recently discovered runs are synced during

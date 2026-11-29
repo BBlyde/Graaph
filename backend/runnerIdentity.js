@@ -64,13 +64,15 @@ export function parseRunnerIdentitySheet(csv) {
       throw new Error(`Invalid UUID for runner "${nickname}" in identity sheet`)
     }
 
-    const key = normalizeRunnerName(nickname)
     const normalizedUuid = uuid.toLowerCase()
-    const existingUuid = mappings.get(key)
-    if (existingUuid && existingUuid !== normalizedUuid) {
-      throw new Error(`Conflicting UUID mappings for runner "${nickname}" in identity sheet`)
+    for (const alias of [nickname, row[1]?.trim()].filter(Boolean)) {
+      const key = normalizeRunnerName(alias)
+      const existingUuid = mappings.get(key)
+      if (existingUuid && existingUuid !== normalizedUuid) {
+        throw new Error(`Conflicting UUID mappings for runner "${alias}" in identity sheet`)
+      }
+      mappings.set(key, normalizedUuid)
     }
-    mappings.set(key, normalizedUuid)
   }
 
   return mappings

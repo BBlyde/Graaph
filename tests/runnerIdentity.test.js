@@ -6,14 +6,15 @@ import {
   resolveRunnerIdentity
 } from '../backend/runnerIdentity.js'
 
-test('runner identity sheet maps column A names to column C UUIDs', () => {
+test('runner identity sheet maps column A and B names to column C UUIDs', () => {
   const mappings = parseRunnerIdentitySheet([
     'playername,temporary,uuid',
-    '"Runner, One",,d3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+    '"Runner, One",CurrentOne,d3cc10c7-4bfe-460e-9c5a-5ec288541cee',
     'Runner Two,,73FA5A48-F24F-49FD-86C7-4746C792D400'
   ].join('\r\n'))
 
   assert.equal(mappings.get('runner, one'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
+  assert.equal(mappings.get('currentone'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
   assert.equal(mappings.get('runner two'), '73fa5a48-f24f-49fd-86c7-4746c792d400')
 })
 

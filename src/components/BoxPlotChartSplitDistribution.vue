@@ -48,6 +48,7 @@ const splits = [
     { label: 'Outer End', key: 'elytra' }
 ]
 const periodKeys = { 1: 'avg1d', 7: 'avg7d', 30: 'avg30d', 9999: 'avgAT' }
+const maxSplitTimeMs = 60 * 60 * 1000
 
 function formatMsToMinSec(ms) {
     if (!Number.isFinite(ms)) return ''
@@ -66,7 +67,9 @@ function quantile(sorted, ratio) {
 const rows = computed(() => {
     const periodKey = periodKeys[props.selectedDays]
     return splits.map(({ label, key }) => {
-        const sorted = [...(props.segmentTimes[key]?.[periodKey] ?? [])].sort((a, b) => a - b)
+        const sorted = [...(props.segmentTimes[key]?.[periodKey] ?? [])]
+            .filter(time => time <= maxSplitTimeMs)
+            .sort((a, b) => a - b)
         if (!sorted.length) return { label, count: 0 }
         return {
             label,

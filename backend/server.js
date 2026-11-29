@@ -14,6 +14,7 @@ import {
 
 const periods = [1, 7, 30, 9999]
 const dayMs = 24 * 60 * 60 * 1000
+const pacemanPlayerNameBatchMaxSize = 20
 const pacemanResponseCacheMaxEntries = 25
 const sharedPacemanCacheTtlMs = 4 * 60 * 1000
 const nameResolutionTtlMs = 24 * 60 * 60 * 1000
@@ -188,6 +189,32 @@ async function fetchPacemanPlayerRunHistory(nickname, rankingStore = store) {
   })
 }
 
+async function fetchPacemanPlayerNames(nicknames) {
+  const cacheKey = `player-names:${nicknames.map(normalizeName).sort().join(',')}`
+  const resolvedNames = await getCachedPacemanResponse(cacheKey, sharedPacemanCacheTtlMs, async () => {
+    const params = new URLSearchParams({ names: nicknames.join(',') })
+    const payload = await requestPaceman(`/stats/api/getPlayerInfo/?${params}`)
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('Invalid Paceman player info response')
+    }
+
+    const entries = Object.entries(payload)
+    return Object.fromEntries(nicknames.map(requestedName => {
+      const normalizedName = normalizeName(requestedName)
+      const player = payload[normalizedName] ??
+        entries.find(([, entry]) => normalizeName(entry?.nick) === normalizedName)?.[1]
+      const currentName = typeof player?.nick === 'string' ? player.nick.trim() : ''
+      const uuid = typeof player?.id === 'string' ? player.id.trim() : ''
+      const validUuid = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(uuid)
+      return [normalizedName, currentName && validUuid ? currentName : null]
+    }))
+  })
+  return nicknames.map(requestedName => ({
+    requestedName,
+    currentName: resolvedNames[normalizeName(requestedName)] ?? null
+  }))
+}
+
 async function fetchTotorewaRunnerNames() {
   const username = process.env.TOTOREWA_API_USERNAME || process.env.VITE_API_USERNAME
   const password = process.env.TOTOREWA_API_PASSWORD || process.env.VITE_API_PASSWORD
@@ -247,6 +274,9 @@ async function refreshCandidateRoster() {
   const aaData = await fetchAllAAData(9999, 'background')
   const totorewaNames = await fetchTotorewaRunnerNames()
   const sheetMappings = await fetchRunnerIdentitySheet()
+  for (const [nickname, uuid] of sheetMappings) {
+    store.addAlias(nickname, uuid)
+  }
   const candidates = collectRunnerCandidates(aaData, totorewaNames)
   let unresolvedRunnerCount = 0
   const resolvedRunners = new Map()
@@ -472,6 +502,27 @@ async function handlePacemanAllDataRequest(url, response) {
   }
 }
 
+async function handlePacemanPlayersRequest(url, response) {
+  const rawNames = url.searchParams.get('names')
+  const nicknames = rawNames?.split(',').map(name => name.trim())
+  if (
+    !nicknames?.length ||
+    nicknames.length > pacemanPlayerNameBatchMaxSize ||
+    nicknames.some(name => !name || name.length > 64)
+  ) {
+    sendJson(response, 400, { error: 'Invalid Paceman player name batch' })
+    return
+  }
+
+  try {
+    const players = await fetchPacemanPlayerNames(nicknames)
+    sendJson(response, 200, { players }, 'no-store')
+  } catch (error) {
+    console.error('[paceman] Player-name lookup failed:', error)
+    sendJson(response, 502, { error: 'Paceman player names are unavailable' })
+  }
+}
+
 async function handlePacemanPlayerRunsRequest(url, response, rankingStore) {
   const nickname = url.searchParams.get('nickname')?.trim()
   if (!nickname || nickname.length > 64) {
@@ -563,6 +614,8 @@ export function createRankingHttpServer(rankingStore, jobs = new Map()) {
         void handlePacemanAllDataRequest(url, response)
       } else if (url.pathname === '/api/paceman/player-runs' || url.pathname === '/ranking-api/paceman/player-runs') {
         void handlePacemanPlayerRunsRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/paceman/players' || url.pathname === '/ranking-api/paceman/players') {
+        void handlePacemanPlayersRequest(url, response)
       } else if (url.pathname === '/api/minecraft-profile' || url.pathname === '/ranking-api/minecraft-profile') {
         void handleMinecraftProfileRequest(url, response)
       } else {
