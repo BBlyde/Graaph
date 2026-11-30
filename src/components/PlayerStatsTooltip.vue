@@ -7,10 +7,10 @@
         <div>
             {{ props.splitName }}: <span class="text-[#27AE60]">{{ props.split.counter }}</span> runs ({{ formatRank(props.split.lbCounter) }})
         </div>
-        <div>
+        <div v-if="!props.metric || props.metric === 'average'">
             Average: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.avg) }}</span> ({{ formatRank(props.split.lbAvg) }})
         </div>
-        <div>
+        <div v-if="!props.metric || props.metric === 'fastest'">
             Fastest: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.fastest) }}</span> ({{ formatRank(props.split.lbFastest) }})
         </div>
         <div v-if="props.conversion">
@@ -30,6 +30,10 @@ const props = defineProps({
     split: {
         type: Object,
         required: true
+    },
+    metric: {
+        type: String,
+        default: ''
     },
     conversion: {
         type: Object,

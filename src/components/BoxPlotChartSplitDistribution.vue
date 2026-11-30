@@ -200,7 +200,7 @@ const chartOptions = computed(() => ({
             border: { display: false }
         },
         y: {
-            ticks: { color: '#a1a1aa', font: { family: 'Outfit, sans-serif', size: 13 } },
+        ticks: { color: '#a1a1aa', font: { family: 'Outfit, sans-serif', size: 12 } },
             grid: { display: false },
             border: { display: false }
         }

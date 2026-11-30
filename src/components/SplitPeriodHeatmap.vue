@@ -1,10 +1,10 @@
 <template>
-    <div>
+    <div class="font-primary">
         <div class="overflow-x-auto">
             <table class="w-full min-w-[32rem] border-separate border-spacing-1 text-center text-xs">
                 <thead>
                     <tr>
-                        <th scope="col" class="px-2 py-2 text-left font-medium text-zinc-500">Split</th>
+                        <th scope="col" class="px-2 py-2 text-left font-medium text-zinc-500"></th>
                         <th v-for="period in periods" :key="period.key" scope="col" class="px-2 py-2 font-medium text-zinc-400">
                             {{ period.label }}
                         </th>
@@ -12,7 +12,7 @@
                 </thead>
                 <tbody>
                     <tr v-for="row in heatmapRows" :key="row.key">
-                        <th scope="row" class="whitespace-nowrap px-2 py-2 text-left font-medium text-zinc-300">
+                        <th scope="row" class="whitespace-nowrap px-2 py-2 text-left font-medium text-zinc-400">
                             {{ row.label }}
                         </th>
                         <td
@@ -29,13 +29,13 @@
                 </tbody>
             </table>
         </div>
-        <div class="mt-4 flex flex-col items-end gap-1 text-xs text-zinc-500">
+        <div class="mt-4 flex items-center justify-end gap-3 text-xs text-zinc-500">
             <div class="flex items-center gap-2">
-                <span>Faster</span>
+                <span class="text-xs leading-none">Faster</span>
                 <span class="h-2.5 w-20" style="background: linear-gradient(to right, #166534, #854d0e, #9f1239)" aria-hidden="true"></span>
-                <span>Slower</span>
+                <span class="text-xs leading-none">Slower</span>
             </div>
-            <span>Relative within each split</span>
+            <span class="text-xs leading-none">*Relative within each split</span>
         </div>
     </div>
 </template>

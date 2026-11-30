@@ -66,10 +66,10 @@
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">SPLIT AVERAGES</h2>
-            <p class="mt-1 text-xs text-zinc-500">Individual split averages for each period</p>
+            <h2 class="text-sm font-semibold text-zinc-100">SPLIT RANKINGS</h2>
+            <p class="mt-1 text-xs text-zinc-500">Average/fastest split rankings by period</p>
           </div>
-          <BarChartAvgSplit :key="route.params.id" :segmentAverages="segmentAverages" :segmentStats="segmentStats" />
+          <SplitRankingCharts :key="selectedDays" :advancedData="advancedData" />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
@@ -84,41 +84,28 @@
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">SPLIT DISTRIBUTION</h2>
+            <h2 class="text-sm font-semibold text-zinc-100">INDIVIDUAL SPLIT AVERAGES</h2>
+            <p class="mt-1 text-xs text-zinc-500">Average time for each split by period</p>
+          </div>
+          <BarChartAvgSplit :key="route.params.id" :segmentAverages="segmentAverages" :segmentStats="segmentStats" />
+        </article>
+
+        <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
+          <div class="mb-4 border-b border-white/10 pb-3">
+            <h2 class="text-sm font-semibold text-zinc-100">INDIVIDUAL SPLIT DISTRIBUTION</h2>
             <p class="mt-1 text-xs text-zinc-500">Spread of individual split times by period</p>
           </div>
           <BoxPlotChartSplitDistribution :key="selectedDays" :segmentTimes="segmentTimes" :selectedDays="selectedDays" />
         </article>
 
-        <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
+        <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4 lg:col-span-2">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <div class="flex items-center justify-between gap-3">
+            <div>
               <h2 class="text-sm font-semibold text-zinc-100">DAILY ENTERS</h2>
-              <div class="relative">
-                <label for="daily-enters-year" class="sr-only">Daily enters year</label>
-                <select
-                  id="daily-enters-year"
-                  v-model.number="netherYear"
-                  class="h-8 appearance-none border border-white/15 bg-[#151517] px-3 pr-8 text-sm text-white outline-none transition focus:border-primarry"
-                >
-                  <option v-for="year in netherYears" :key="year" :value="year">{{ year }}</option>
-                </select>
-                <svg
-                  class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  aria-hidden="true"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
             </div>
             <p class="mt-1 text-xs text-zinc-500">Daily nether entries</p>
           </div>
-          <NetherContributionHeatmap :key="netherYear" :runs="netherEntries" :year="netherYear" />
+          <NetherContributionHeatmap :runs="netherEntries" />
         </article>
 
       </div>
@@ -126,7 +113,7 @@
       <article v-if="!loading && !error" class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
         <div class="mb-4 border-b border-white/10 pb-3">
           <h2 class="text-sm font-semibold text-zinc-100">PERSONAL BEST HISTORY</h2>
-          <p class="mt-1 text-xs text-zinc-500">Progression of personal best times over time</p>
+          <p class="mt-1 text-xs text-zinc-500">Progression of personal best runs over time</p>
         </div>
         <PlayerProgressionChart :records="progressionRecords" :loading="progressionLoading" :error="progressionError" />
       </article>
@@ -142,6 +129,7 @@ import PlayerDetails from '@/components/PlayerDetails.vue'
 import { fetchPlayerRunHistory, fetchSharedSplitStats, getPlayerDataByDay, getPlayerCompletionStatsByDay, trimAllDataByPlayerId, getDataLeaderboardByPlayer, getMinecraftProfileName, getPlayerStatsForAllPeriods } from '@/services/playerService.js'
 import BarChartSplitStats from '@/components/BarChartSplitStats.vue'
 import BarChartAvgFastestSplit from '@/components/BarChartAvgFastestSplit.vue'
+import SplitRankingCharts from '@/components/SplitRankingCharts.vue'
 import BarChartAvgSplit from '@/components/BarChartAvgSplit.vue'
 import SplitPeriodHeatmap from '@/components/SplitPeriodHeatmap.vue'
 import NetherContributionHeatmap from '@/components/NetherContributionHeatmap.vue'
@@ -195,12 +183,6 @@ const loading = ref(true)
 const error = ref('')
 const day = ref(1)
 const selectedDays = ref(1)
-const currentYear = new Date().getFullYear()
-const netherYear = ref(currentYear)
-const netherYears = Array.from(
-  { length: Math.max(1, currentYear - 2024 + 1) },
-  (_, index) => currentYear - index
-)
 const selectedSplitMetric = ref('avg')
 const splitTimeMetrics = [
   { value: 'avg', label: 'Average' },

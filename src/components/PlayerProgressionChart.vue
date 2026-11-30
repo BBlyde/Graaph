@@ -150,6 +150,7 @@ const chartOptions = computed(() => {
     animation: { duration: 500 },
     interaction: { intersect: false, mode: 'index' },
     layout: { padding: { top: 12, right: 12 } },
+    font: { family: 'Outfit, sans-serif' },
     plugins: {
       legend: { display: false },
       datalabels: false,
@@ -162,6 +163,7 @@ const chartOptions = computed(() => {
         max: Math.max(Date.now(), props.records[props.records.length - 1]?.timestamp ?? 0),
         ticks: {
           color: '#71717a',
+          font: { family: 'Outfit, sans-serif', size: 12 },
           maxTicksLimit: 7,
           callback: value => new Date(value).toLocaleDateString('en-GB', {
             month: '2-digit',
@@ -177,7 +179,8 @@ const chartOptions = computed(() => {
         min: Math.floor(minTime / hourStep) * hourStep,
         max: Math.ceil(maxTime / hourStep) * hourStep,
         ticks: {
-          color: '#71717a',
+          color: '#a1a1aa',
+          font: { family: 'Outfit, sans-serif', size: 12 },
           maxTicksLimit: 7,
           stepSize: hourStep,
           callback: value => `${String(value / hour).padStart(2, '0')}:00`

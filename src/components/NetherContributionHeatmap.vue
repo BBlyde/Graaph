@@ -1,22 +1,21 @@
 <template>
-  <div>
-    <div class="space-y-4" role="region" :aria-label="`Daily Nether entries`">
-      <section v-for="(half, halfIndex) in halfYears" :key="halfIndex" :class="{ 'mt-7': halfIndex === 0 }">
-        <div v-if="halfIndex > 0" class="mb-4 border-t border-white/10" aria-hidden="true"></div>
+  <div class="font-primary">
+    <div ref="scrollContainer" class="heatmap-scroll overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry" role="region" aria-label="Daily Nether entries from September 2024 to the current week" tabindex="0">
+      <section class="w-max px-3 py-2">
         <div class="mb-2 flex justify-center">
-          <div class="w-8 shrink-0" aria-hidden="true"></div>
-          <div class="grid min-w-0 flex-1 gap-x-[5px]" :style="getWeekGridStyle(half.length)" aria-hidden="true">
+          <div class="sticky left-0 z-10 w-8 shrink-0 bg-[#151517]" aria-hidden="true"></div>
+          <div class="grid w-max shrink-0 gap-x-[5px]" :style="getWeekGridStyle(weeks.length)" aria-hidden="true">
             <span
-              v-for="(week, index) in half"
+              v-for="(week, index) in weeks"
               :key="index"
-              class="h-4 min-w-0 whitespace-nowrap text-[10px] text-zinc-500"
+              class="h-4 min-w-0 whitespace-nowrap text-xs text-[#71717a]"
             >
               {{ week.month }}
             </span>
           </div>
         </div>
         <div class="flex justify-center">
-          <div class="grid w-8 shrink-0 grid-rows-7 gap-y-[5px] text-[10px] text-zinc-500" aria-hidden="true">
+          <div class="sticky left-0 z-10 grid w-8 shrink-0 grid-rows-7 gap-y-[5px] bg-[#151517] text-xs text-[#a1a1aa]" aria-hidden="true">
             <span>Mon</span>
             <span>Tue</span>
             <span>Wed</span>
@@ -25,8 +24,8 @@
             <span>Sat</span>
             <span>Sun</span>
           </div>
-          <div class="grid min-w-0 flex-1 gap-x-[5px]" :style="getWeekGridStyle(half.length)">
-            <div v-for="(week, weekIndex) in half" :key="weekIndex" class="grid min-w-0 grid-rows-7 gap-y-[5px]">
+          <div class="grid w-max shrink-0 gap-x-[5px]" :style="getWeekGridStyle(weeks.length)">
+            <div v-for="(week, weekIndex) in weeks" :key="weekIndex" class="grid w-[14px] shrink-0 grid-rows-7 gap-y-[5px]">
               <span
                 v-for="cell in week.days"
                 :key="cell.date"
@@ -42,6 +41,7 @@
         </div>
       </section>
     </div>
+    <p class="mt-1 text-right text-[10px] text-zinc-500 sm:hidden">Swipe horizontally to explore the timeline</p>
     <div
       class="mt-6 flex items-center justify-center gap-1.5 text-xs text-zinc-500"
       role="img"
@@ -75,15 +75,11 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 
 const props = defineProps({
   runs: {
     type: Array,
-    required: true
-  },
-  year: {
-    type: Number,
     required: true
   }
 })
@@ -91,28 +87,27 @@ const props = defineProps({
 const DAY_MS = 24 * 60 * 60 * 1000
 const colors = ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353']
 const tooltip = ref(null)
+const scrollContainer = ref(null)
+const firstDate = new Date(Date.UTC(2024, 8, 1))
 
 const today = new Date()
 today.setUTCHours(0, 0, 0, 0)
 const todayKey = today.toISOString().slice(0, 10)
-const yearStart = computed(() => new Date(Date.UTC(props.year, 0, 1)))
-const yearEnd = computed(() => new Date(Date.UTC(props.year, 11, 31)))
 const gridStart = computed(() => {
-  const start = new Date(yearStart.value)
+  const start = new Date(firstDate)
   start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7))
   return start
 })
 
 const dailyCounts = computed(() => {
   const counts = new Map()
-  const firstDate = yearStart.value.toISOString().slice(0, 10)
-  const lastDate = yearEnd.value.toISOString().slice(0, 10)
+  const firstDateKey = firstDate.toISOString().slice(0, 10)
 
   for (const run of props.runs) {
     const timestamp = Date.parse(run?.insertTime)
     if (!Number.isFinite(timestamp)) continue
     const date = new Date(timestamp).toISOString().slice(0, 10)
-    if (date < firstDate || date > lastDate || date > todayKey) continue
+    if (date < firstDateKey || date > todayKey) continue
     counts.set(date, (counts.get(date) || 0) + 1)
   }
   return counts
@@ -121,17 +116,15 @@ const dailyCounts = computed(() => {
 const weeks = computed(() => {
   const maxCount = Math.max(0, ...dailyCounts.value.values())
   const result = []
-  const firstDay = yearStart.value
-  const lastDay = yearEnd.value
 
-  for (let weekStart = new Date(gridStart.value); weekStart <= lastDay; weekStart.setUTCDate(weekStart.getUTCDate() + 7)) {
+  for (let weekStart = new Date(gridStart.value); weekStart <= today; weekStart.setUTCDate(weekStart.getUTCDate() + 7)) {
     const days = []
     let month = ''
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
       const date = new Date(weekStart.getTime() + dayIndex * DAY_MS)
       const key = date.toISOString().slice(0, 10)
-      const inRange = date >= firstDay && date <= lastDay
+      const inRange = date >= firstDate
       const isAvailable = inRange && date <= today
       const count = isAvailable ? dailyCounts.value.get(key) || 0 : 0
       const level = count ? Math.min(4, Math.ceil((count / maxCount) * 4)) : 0
@@ -142,8 +135,11 @@ const weeks = computed(() => {
         timeZone: 'UTC'
       }).format(date)
 
-      if (inRange && date.getUTCDate() === 1) {
-        month = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(date)
+      const isFirstVisibleMonth = date.getUTCFullYear() === 2024 && date.getUTCMonth() === 8
+      if (inRange && date.getUTCDate() === 1 && (date.getUTCMonth() % 3 === 0 || isFirstVisibleMonth)) {
+        month = date.getUTCMonth() === 0
+          ? String(date.getUTCFullYear())
+          : new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(date)
       }
 
       days.push({
@@ -164,18 +160,17 @@ const weeks = computed(() => {
   return result
 })
 
-const halfYears = computed(() => {
-  const splitIndex = Math.ceil(weeks.value.length / 2)
-  return [
-    weeks.value.slice(0, splitIndex),
-    weeks.value.slice(splitIndex)
-  ]
+onMounted(async () => {
+  await nextTick()
+  if (scrollContainer.value) {
+    scrollContainer.value.scrollLeft = scrollContainer.value.scrollWidth
+  }
 })
 
 function getWeekGridStyle(weekCount) {
   return {
-    gridTemplateColumns: `repeat(${weekCount}, minmax(0, 1fr))`,
-    maxWidth: `${weekCount * 14 + (weekCount - 1) * 5}px`
+    gridTemplateColumns: `repeat(${weekCount}, 14px)`,
+    width: `${weekCount * 14 + (weekCount - 1) * 5}px`
   }
 }
 
@@ -192,3 +187,29 @@ function showTooltip(event, cell) {
   }
 }
 </script>
+
+<style scoped>
+.heatmap-scroll {
+  scrollbar-color: #52525b #18181b;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
+}
+
+.heatmap-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.heatmap-scroll::-webkit-scrollbar-track {
+  background: #18181b;
+}
+
+.heatmap-scroll::-webkit-scrollbar-thumb {
+  background: #52525b;
+  border: 2px solid #18181b;
+  border-radius: 9999px;
+}
+
+.heatmap-scroll::-webkit-scrollbar-thumb:hover {
+  background: #71717a;
+}
+</style>

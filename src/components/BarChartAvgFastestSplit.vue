@@ -64,7 +64,7 @@ const chartData = computed(() => ({
             pointRadius: 5,
             pointHoverRadius: 5,
             borderWidth: 2,
-            tension: 0.2
+            tension: 0
         }
     ]
 }))
