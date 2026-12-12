@@ -1,14 +1,16 @@
 <template>
     <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#101011] text-white">
-        <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-8">
+        <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-8 mobile-header">
             <router-link to="/" class="logo-link shrink-0" aria-label="Graaph - Accueil">
-                <img src="@/assets/logo.png" alt="Graaph" class="h-8 w-auto sm:h-9" />
+                <img src="@/assets/logo.png" alt="Graaph" class="h-7 w-auto sm:h-8" />
             </router-link>
 
             <nav aria-label="Main navigation" class="flex items-center gap-1 sm:gap-2">
+                <router-link to="/stats" class="nav-link">STATS</router-link>
                 <router-link to="/player" class="nav-link">PLAYER</router-link>
                 <router-link to="/versus" class="nav-link">VERSUS</router-link>
                 <router-link to="/leaderboard" class="nav-link">LEADERBOARD</router-link>
+                <router-link to="/about" class="nav-link">ABOUT</router-link>
             </nav>
         </div>
     </header>
@@ -25,12 +27,28 @@
     transition: color 150ms ease, border-color 150ms ease;
 }
 
+@media (max-width: 479px) {
+    .mobile-header {
+        height: auto;
+        min-height: 4rem;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0;
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    .mobile-header .nav-link {
+        padding: 0.35rem 0.4rem;
+    }
+}
+
 .logo-link img {
     transition: transform 180ms ease;
 }
 
 .logo-link:hover img {
-    transform: scale(1.05) rotate(-2deg);
+    transform: translateX(3px);
 }
 
 .logo-link:active img {

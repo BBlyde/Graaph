@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   collectRunnerCandidates,
   parseRunnerIdentitySheet,
+  parseRunnerIdentitySheetEntries,
   resolveRunnerIdentity
 } from '../backend/runnerIdentity.js'
 
@@ -16,6 +17,18 @@ test('runner identity sheet maps column A and B names to column C UUIDs', () => 
   assert.equal(mappings.get('runner, one'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
   assert.equal(mappings.get('currentone'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
   assert.equal(mappings.get('runner two'), '73fa5a48-f24f-49fd-86c7-4746c792d400')
+})
+
+test('runner identity sheet entries preserve names for complete roster discovery', () => {
+  const entries = parseRunnerIdentitySheetEntries([
+    'playername,temporary,uuid',
+    'OldRunner,CurrentRunner,d3cc10c7-4bfe-460e-9c5a-5ec288541cee'
+  ].join('\n'))
+
+  assert.deepEqual(entries, [
+    { nickname: 'OldRunner', uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee' },
+    { nickname: 'CurrentRunner', uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee' }
+  ])
 })
 
 test('runner identity sheet rejects invalid and conflicting UUID mappings', () => {
@@ -33,16 +46,18 @@ test('runner identity sheet rejects invalid and conflicting UUID mappings', () =
   )
 })
 
-test('runner candidates merge AA and Totorewa names without case-insensitive duplicates', () => {
+test('runner candidates merge all roster sources without case-insensitive duplicates', () => {
   const candidates = collectRunnerCandidates(
     [{ nickname: 'RunnerOne' }, { nickname: 'RunnerTwo' }, { nickname: 'RunnerOne' }],
-    ['runnerone', 'RunnerThree']
+    ['runnerone', 'RunnerThree'],
+    [{ nickname: 'RunnerFour' }, { nickname: 'runnerone' }]
   )
 
-  assert.equal(candidates.length, 3)
+  assert.equal(candidates.length, 4)
   assert.equal(candidates[0].nickname, 'RunnerOne')
   assert.deepEqual([...candidates[0].sources], ['aa', 'totorewa'])
   assert.deepEqual([...candidates[2].sources], ['totorewa'])
+  assert.deepEqual([...candidates[3].sources], ['sheet'])
 })
 
 test('sheet UUIDs take precedence and profile resolution is the fallback', async () => {

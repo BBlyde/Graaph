@@ -199,6 +199,68 @@ export class RankingStore {
     }
   }
 
+  getCompletionRunsPage(cursor, limit) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error('Invalid completion page size')
+    }
+    if (cursor && (
+      !Number.isSafeInteger(cursor.lastUpdated) ||
+      typeof cursor.uuid !== 'string' ||
+      !cursor.uuid.trim() ||
+      !Number.isInteger(cursor.id) ||
+      cursor.id < 0
+    )) {
+      throw new Error('Invalid completion page cursor')
+    }
+
+    const conditions = ["CAST(json_extract(run_json, '$.finish') AS REAL) > 0"]
+    const parameters = []
+    if (cursor) {
+      conditions.push(`(
+        last_updated < ? OR
+        (last_updated = ? AND uuid < ?) OR
+        (last_updated = ? AND uuid = ? AND CAST(run_id AS INTEGER) < ?)
+      )`)
+      parameters.push(
+        cursor.lastUpdated,
+        cursor.lastUpdated,
+        cursor.uuid,
+        cursor.lastUpdated,
+        cursor.uuid,
+        cursor.id
+      )
+    }
+
+    const rows = this.database.prepare(`
+      SELECT uuid, run_id, last_updated, run_json
+      FROM run_history
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY last_updated DESC, uuid DESC, CAST(run_id AS INTEGER) DESC
+      LIMIT ?
+    `).all(...parameters, limit + 1)
+    const hasMore = rows.length > limit
+    const names = new Map(this.getRunners().map(runner => [runner.uuid, runner.nickname]))
+    const runs = rows.slice(0, limit).map(row => {
+      const run = JSON.parse(row.run_json)
+      return {
+        ...run,
+        uuid: row.uuid,
+        nickname: names.get(row.uuid) || run.nickname,
+        lastUpdated: row.last_updated,
+        insertTime: new Date(row.last_updated).toISOString()
+      }
+    })
+    const total = cursor
+      ? null
+      : Number(this.database.prepare(`
+        SELECT COUNT(*) AS count
+        FROM run_history
+        WHERE CAST(json_extract(run_json, '$.finish') AS REAL) > 0
+      `).get().count)
+
+    return { runs, hasMore, total }
+  }
+
   saveSnapshot(snapshot) {
     this.database.prepare(`
       INSERT INTO ranking_snapshots (days, updated_at, payload)

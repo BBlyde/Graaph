@@ -3,12 +3,12 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RankingStore } from './store.js'
-import { buildSharedRankings } from './rankingMath.js'
+import { buildSharedRankings, splitNames } from './rankingMath.js'
 import { getMinecraftProfileNameByUuid } from './minecraftProfile.js'
 import { fetchPacemanWithRetry, pacemanRequestIntervalMs } from './pacemanRequest.js'
 import {
   collectRunnerCandidates,
-  parseRunnerIdentitySheet,
+  parseRunnerIdentitySheetEntries,
   resolveRunnerIdentity
 } from './runnerIdentity.js'
 
@@ -249,7 +249,7 @@ async function fetchRunnerIdentitySheet() {
     signal: AbortSignal.timeout(30_000)
   })
   if (!response.ok) throw new Error(`Runner identity sheet error (${response.status})`)
-  return parseRunnerIdentitySheet(await response.text())
+  return parseRunnerIdentitySheetEntries(await response.text())
 }
 
 async function resolvePacemanRunner(nickname) {
@@ -273,11 +273,15 @@ async function resolvePacemanRunner(nickname) {
 async function refreshCandidateRoster() {
   const aaData = await fetchAllAAData(9999, 'background')
   const totorewaNames = await fetchTotorewaRunnerNames()
-  const sheetMappings = await fetchRunnerIdentitySheet()
-  for (const [nickname, uuid] of sheetMappings) {
+  const sheetEntries = await fetchRunnerIdentitySheet()
+  const sheetMappings = new Map(sheetEntries.map(({ nickname, uuid }) => [
+    normalizeName(nickname),
+    uuid
+  ]))
+  for (const { nickname, uuid } of sheetEntries) {
     store.addAlias(nickname, uuid)
   }
-  const candidates = collectRunnerCandidates(aaData, totorewaNames)
+  const candidates = collectRunnerCandidates(aaData, totorewaNames, sheetEntries)
   let unresolvedRunnerCount = 0
   const resolvedRunners = new Map()
 
@@ -308,6 +312,12 @@ async function refreshCandidateRoster() {
     store.addAlias(candidate.nickname, uuid)
     if (identityNickname) store.addAlias(identityNickname, uuid)
     if (!resolvedRunners.has(uuid)) resolvedRunners.set(uuid, { uuid, nickname: displayNickname })
+  }
+
+  for (const runner of store.getRunners()) {
+    if (!resolvedRunners.has(runner.uuid)) {
+      resolvedRunners.set(runner.uuid, { uuid: runner.uuid, nickname: runner.nickname })
+    }
   }
 
   const runners = [...resolvedRunners.keys()].map(uuid => store.getRunner(uuid))
@@ -539,6 +549,63 @@ async function handlePacemanPlayerRunsRequest(url, response, rankingStore) {
   }
 }
 
+function handleCompletionsRequest(url, response, rankingStore) {
+  const limit = Number(url.searchParams.get('limit') ?? 100)
+  const beforeLastUpdated = url.searchParams.get('beforeLastUpdated')
+  const beforeUuid = url.searchParams.get('beforeUuid')
+  const beforeId = url.searchParams.get('beforeId')
+  const cursorValues = [beforeLastUpdated, beforeUuid, beforeId]
+  const hasCursor = cursorValues.some(value => value !== null)
+  if (
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100 ||
+    hasCursor && cursorValues.some(value => value === null)
+  ) {
+    sendJson(response, 400, { error: 'Invalid completions page request' })
+    return
+  }
+
+  let cursor = null
+  if (hasCursor) {
+    cursor = {
+      lastUpdated: Number(beforeLastUpdated),
+      uuid: beforeUuid,
+      id: Number(beforeId)
+    }
+    if (
+      !Number.isSafeInteger(cursor.lastUpdated) ||
+      typeof cursor.uuid !== 'string' ||
+      !cursor.uuid.trim() ||
+      !Number.isInteger(cursor.id) ||
+      cursor.id < 0
+    ) {
+      sendJson(response, 400, { error: 'Invalid completions page cursor' })
+      return
+    }
+  }
+
+  if (!rankingStore.getSnapshot(9999)) {
+    sendJson(response, 503, { error: 'All-time run histories are not ready' })
+    return
+  }
+
+  const page = rankingStore.getCompletionRunsPage(cursor, limit)
+  const lastRun = page.runs[page.runs.length - 1]
+  const nextCursor = page.hasMore && lastRun
+    ? {
+        lastUpdated: lastRun.lastUpdated,
+        uuid: lastRun.uuid,
+        id: lastRun.id
+      }
+    : null
+  sendJson(response, 200, {
+    runs: page.runs,
+    total: page.total,
+    nextCursor
+  }, 'no-store')
+}
+
 function handlePlayerRequest(url, response, rankingStore) {
   const nickname = url.searchParams.get('nickname')?.trim()
   const days = Number(url.searchParams.get('days'))
@@ -572,6 +639,121 @@ function handlePlayerRequest(url, response, rankingStore) {
     completionStats: player.completions,
     segments: player.segments,
     stats: player.splits
+  }, 'public, max-age=60, stale-while-revalidate=300')
+}
+
+function handleGlobalStatsRequest(url, response, rankingStore) {
+  const days = Number(url.searchParams.get('days'))
+  if (!periods.includes(days)) {
+    sendJson(response, 400, { error: 'Invalid global stats period' })
+    return
+  }
+
+  const snapshot = rankingStore.getSnapshot(days)
+  if (!snapshot) {
+    sendJson(response, 503, { error: 'Global stats snapshot is not ready' })
+    return
+  }
+
+  const players = Object.values(snapshot.players).map(({ nickname, completions, splits }) => ({
+    nickname,
+    completions,
+    splits
+  }))
+  sendJson(response, 200, {
+    days,
+    updatedAt: snapshot.updatedAt,
+    players
+  }, 'public, max-age=60, stale-while-revalidate=300')
+}
+
+function handleSplitCountsRequest(url, response, rankingStore) {
+  const days = Number(url.searchParams.get('days'))
+  if (days !== 9999) {
+    sendJson(response, 400, { error: 'Global split counts require the all-time period' })
+    return
+  }
+
+  const snapshot = rankingStore.getSnapshot(days)
+  if (!snapshot) {
+    sendJson(response, 503, { error: 'All-time ranking snapshot is not ready' })
+    return
+  }
+
+  const counts = Object.fromEntries(splitNames.map(split => [split, 0]))
+  counts.finish = 0
+  for (const player of Object.values(snapshot.players)) {
+    for (const split of splitNames) {
+      const count = player.splits?.[split]?.counter
+      if (!Number.isInteger(count) || count < 0) {
+        throw new Error(`Invalid all-time ${split} count in ranking snapshot`)
+      }
+      counts[split] += count
+    }
+
+    const completionCount = player.completions?.counter
+    if (!Number.isInteger(completionCount) || completionCount < 0) {
+      throw new Error('Invalid all-time completion count in ranking snapshot')
+    }
+    counts.finish += completionCount
+  }
+
+  sendJson(response, 200, {
+    days,
+    updatedAt: snapshot.updatedAt,
+    counts
+  }, 'public, max-age=60, stale-while-revalidate=300')
+}
+
+function handleSplitLeadersRequest(url, response, rankingStore) {
+  const days = Number(url.searchParams.get('days'))
+  if (days !== 9999) {
+    sendJson(response, 400, { error: 'Global split leaders require the all-time period' })
+    return
+  }
+
+  const snapshot = rankingStore.getSnapshot(days)
+  if (!snapshot) {
+    sendJson(response, 503, { error: 'All-time ranking snapshot is not ready' })
+    return
+  }
+
+  const splitKeys = [...splitNames, 'finish']
+  const leaders = Object.fromEntries(splitKeys.map(split => {
+    const candidates = Object.values(snapshot.players).flatMap(player => {
+      const stats = split === 'finish' ? player.completions : player.splits?.[split]
+      if (!Number.isInteger(stats?.counter) || stats.counter < 0) {
+        throw new Error(`Invalid all-time ${split} count in ranking snapshot`)
+      }
+      if (stats.counter === 0 || typeof player.nickname !== 'string' || !player.nickname.trim()) {
+        return []
+      }
+      return [{ nickname: player.nickname, stats }]
+    })
+    const best = (getValue, descending = false) => candidates
+      .map(({ nickname, stats }) => ({ nickname, value: getValue(stats), count: stats.counter }))
+      .filter(entry => Number.isFinite(entry.value) && entry.value > 0)
+      .sort((left, right) =>
+        (descending ? right.value - left.value : left.value - right.value) ||
+        left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+      )[0] ?? null
+    const most = best(stats => stats.counter, true)
+    const average = best(stats => stats.avg)
+    const fastest = best(stats => stats.fastest)
+
+    return [split, {
+      most: most ? { nickname: most.nickname, count: most.value } : null,
+      average: average
+        ? { nickname: average.nickname, average: average.value, count: average.count }
+        : null,
+      fastest: fastest ? { nickname: fastest.nickname, time: fastest.value } : null
+    }]
+  }))
+
+  sendJson(response, 200, {
+    days,
+    updatedAt: snapshot.updatedAt,
+    leaders
   }, 'public, max-age=60, stale-while-revalidate=300')
 }
 
@@ -610,10 +792,18 @@ export function createRankingHttpServer(rankingStore, jobs = new Map()) {
         sendJson(response, 200, { ok: true, jobs: Object.fromEntries(jobs), snapshots })
       } else if (url.pathname === '/api/player' || url.pathname === '/ranking-api/player') {
         handlePlayerRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/global-stats' || url.pathname === '/ranking-api/global-stats') {
+        handleGlobalStatsRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/split-counts' || url.pathname === '/ranking-api/split-counts') {
+        handleSplitCountsRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/split-leaders' || url.pathname === '/ranking-api/split-leaders') {
+        handleSplitLeadersRequest(url, response, rankingStore)
       } else if (url.pathname === '/api/paceman/all-data' || url.pathname === '/ranking-api/paceman/all-data') {
         void handlePacemanAllDataRequest(url, response)
       } else if (url.pathname === '/api/paceman/player-runs' || url.pathname === '/ranking-api/paceman/player-runs') {
         void handlePacemanPlayerRunsRequest(url, response, rankingStore)
+      } else if (url.pathname === '/api/completions' || url.pathname === '/ranking-api/completions') {
+        handleCompletionsRequest(url, response, rankingStore)
       } else if (url.pathname === '/api/paceman/players' || url.pathname === '/ranking-api/paceman/players') {
         void handlePacemanPlayersRequest(url, response)
       } else if (url.pathname === '/api/minecraft-profile' || url.pathname === '/ranking-api/minecraft-profile') {

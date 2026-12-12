@@ -1,8 +1,12 @@
 <template>
-  <div class="flex min-w-0 items-center gap-4">
+  <div
+    class="flex min-w-0 items-center"
+    :class="[compact ? 'gap-2 sm:gap-4' : 'gap-4', reverseLayout ? 'flex-row-reverse' : '']"
+  >
     <router-link
-      :to="{ name: 'PlayerHome' }"
-      aria-label="Back to player search"
+      v-if="showBackButton"
+      :to="props.backTo"
+      :aria-label="props.backLabel"
       class="inline-flex h-10 w-10 shrink-0 items-center justify-center border border-white/10 bg-[#151517] text-zinc-400 transition hover:border-white/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
     >
       <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none">
@@ -12,31 +16,47 @@
     <img
       :src="runnerHeadUrl"
       :alt="`${props.advancedData.nickname} runner head`"
-      class="h-12 w-12 shrink-0 border border-white/20 object-cover sm:h-14 sm:w-14"
+      :class="compact ? 'h-9 w-9 sm:h-14 sm:w-14' : 'h-12 w-12 sm:h-14 sm:w-14'"
+      class="shrink-0 border border-white/20 object-cover"
     />
     <div class="min-w-0">
-      <h1 class="flex min-w-0 items-baseline gap-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-        <span class="min-w-0 truncate">{{ props.advancedData.nickname }}</span>
-        <span v-if="rankLabel" class="group relative inline-flex shrink-0">
+      <h1
+        class="flex min-w-0 items-baseline gap-2 font-semibold tracking-tight"
+        :class="[
+          compact ? 'text-xl sm:text-4xl' : 'text-3xl sm:text-4xl',
+          reverseLayout ? 'flex-row-reverse' : '',
+          invertNameAndRankColors ? 'text-primarry' : 'text-white'
+        ]"
+      >
+        <router-link
+          v-if="linkName"
+          :to="{ name: 'PlayerStats', params: { id: props.advancedData.nickname } }"
+          class="min-w-0 truncate rounded-sm outline-none transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
+        >
+          {{ props.advancedData.nickname }}
+        </router-link>
+        <span v-else class="min-w-0 truncate">{{ props.advancedData.nickname }}</span>
+        <span v-if="rankLabel || reserveRankSpace" class="group relative inline-flex shrink-0">
           <span
             :aria-describedby="completionTime ? completionTimeTooltipId : undefined"
             :tabindex="completionTime ? 0 : undefined"
-            class="text-xl font-medium text-zinc-400 outline-none focus-visible:outline-2 focus-visible:outline-primarry sm:text-2xl"
-            style="color: var(--color-primarry)"
+            class="font-medium text-zinc-400 outline-none focus-visible:outline-2 focus-visible:outline-primarry"
+            :class="[compact ? 'text-base sm:text-2xl' : 'text-xl sm:text-2xl', !rankLabel ? 'invisible' : '']"
+            :style="{ color: invertNameAndRankColors ? '#f4f4f5' : 'var(--color-primarry)' }"
           >
-            {{ rankLabel }}
+            {{ rankLabel ?? '#88' }}
           </span>
           <span
-            v-if="completionTime"
+            v-if="rankLabel && completionTime"
             :id="completionTimeTooltipId"
-            class="pointer-events-none invisible absolute left-full top-1/2 z-20 ml-2 w-max -translate-y-1/2 border border-white/15 bg-[#101011] px-3 py-2 text-center text-xs font-medium text-zinc-200 shadow-lg group-hover:visible group-focus-within:visible"
+            class="completion-time-tooltip pointer-events-none invisible absolute left-full top-1/2 z-20 ml-2 w-max -translate-y-1/2 border border-white/15 bg-[#101011] px-3 py-2 text-center text-xs font-medium text-zinc-200 shadow-lg group-hover:visible group-focus-within:visible"
             role="tooltip"
           >
             PB :<span class="ml-1" style="color: var(--color-primarry)">{{ completionTime }}</span>
           </span>
         </span>
       </h1>
-      <p class="mt-1 text-xs text-zinc-500">
+      <p v-if="showLastRun" class="mt-1 text-xs text-zinc-500">
         <span class="font-medium text-zinc-400">Last run : </span>
         <time v-if="lastRun" :datetime="lastRun.toISOString()">{{ relativeLastRun }}</time>
         <span v-else>not available</span>
@@ -46,13 +66,49 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { getRunnerHeadUrl } from '@/services/playerService.js'
 
 const props = defineProps({
   advancedData: {
     type: Object,
     required: true
+  },
+  backTo: {
+    type: [String, Object],
+    default: () => ({ name: 'PlayerHome' })
+  },
+  backLabel: {
+    type: String,
+    default: 'Back to player search'
+  },
+  showBackButton: {
+    type: Boolean,
+    default: true
+  },
+  showLastRun: {
+    type: Boolean,
+    default: true
+  },
+  compact: {
+    type: Boolean,
+    default: false
+  },
+  reverseLayout: {
+    type: Boolean,
+    default: false
+  },
+  invertNameAndRankColors: {
+    type: Boolean,
+    default: false
+  },
+  linkName: {
+    type: Boolean,
+    default: false
+  },
+  reserveRankSpace: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -65,11 +121,18 @@ const lastRun = computed(() => {
   return Number.isNaN(date.getTime()) ? null : date
 })
 const relativeLastRun = computed(() => {
-  const daysAgo = Math.floor((Date.now() - lastRun.value.getTime()) / 86400000)
+  const now = new Date()
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const lastRunUtc = Date.UTC(
+    lastRun.value.getUTCFullYear(),
+    lastRun.value.getUTCMonth(),
+    lastRun.value.getUTCDate()
+  )
+  const daysAgo = Math.floor((todayUtc - lastRunUtc) / 86400000)
   if (daysAgo <= 0) return 'Today'
   return `${daysAgo} day${daysAgo === 1 ? '' : 's'} ago`
 })
-const completionTimeTooltipId = 'player-completion-time-tooltip'
+const completionTimeTooltipId = useId()
 
 const rankLabel = computed(() => {
   if (props.advancedData.place === undefined) return null
@@ -77,3 +140,13 @@ const rankLabel = computed(() => {
   return `#${props.advancedData.place}`
 })
 </script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .completion-time-tooltip {
+    left: auto;
+    right: 0;
+    margin-left: 0;
+  }
+}
+</style>

@@ -48,13 +48,14 @@ function parseCsvRecords(csv) {
   return records
 }
 
-export function parseRunnerIdentitySheet(csv) {
+export function parseRunnerIdentitySheetEntries(csv) {
   const [header, ...rows] = parseCsvRecords(csv)
   if (!header || header[2]?.trim().toLowerCase() !== 'uuid') {
     throw new Error('Runner identity sheet must have a UUID column in column C')
   }
 
   const mappings = new Map()
+  const entries = []
   for (const row of rows) {
     const nickname = row[0]?.trim()
     if (!nickname) continue
@@ -72,13 +73,21 @@ export function parseRunnerIdentitySheet(csv) {
         throw new Error(`Conflicting UUID mappings for runner "${alias}" in identity sheet`)
       }
       mappings.set(key, normalizedUuid)
+      entries.push({ nickname: alias, uuid: normalizedUuid })
     }
   }
 
-  return mappings
+  return entries
 }
 
-export function collectRunnerCandidates(aaData, totorewaNames) {
+export function parseRunnerIdentitySheet(csv) {
+  return new Map(parseRunnerIdentitySheetEntries(csv).map(({ nickname, uuid }) => [
+    normalizeRunnerName(nickname),
+    uuid
+  ]))
+}
+
+export function collectRunnerCandidates(aaData, totorewaNames, sheetEntries = []) {
   const candidates = new Map()
   const addCandidate = (nickname, source) => {
     if (typeof nickname !== 'string' || !nickname.trim()) return
@@ -93,6 +102,7 @@ export function collectRunnerCandidates(aaData, totorewaNames) {
 
   for (const run of aaData) addCandidate(run?.nickname, 'aa')
   for (const nickname of totorewaNames) addCandidate(nickname, 'totorewa')
+  for (const { nickname } of sheetEntries) addCandidate(nickname, 'sheet')
   return [...candidates.values()]
 }
 

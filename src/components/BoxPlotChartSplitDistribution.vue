@@ -24,6 +24,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js'
+import { getSplitColor } from '@/utils/splitColors.js'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip)
 
@@ -70,10 +71,11 @@ const rows = computed(() => {
         const sorted = [...(props.segmentTimes[key]?.[periodKey] ?? [])]
             .filter(time => time <= maxSplitTimeMs)
             .sort((a, b) => a - b)
-        if (!sorted.length) return { label, count: 0 }
+        if (!sorted.length) return { label, count: 0, color: getSplitColor(key) }
         return {
             label,
             count: sorted.length,
+            color: getSplitColor(key),
             min: sorted[0],
             q1: quantile(sorted, 0.25),
             median: quantile(sorted, 0.5),
@@ -105,8 +107,8 @@ const chartData = computed(() => {
             {
                 label: 'Middle 50%',
                 data: pick(row => [row.q1, row.q3]),
-                backgroundColor: 'rgba(39, 174, 96, 0.75)',
-                borderColor: '#27AE60',
+                backgroundColor: rows.value.map(row => row.color),
+                borderColor: rows.value.map(row => row.color),
                 borderWidth: 1,
                 barThickness: 22,
                 grouped: false,

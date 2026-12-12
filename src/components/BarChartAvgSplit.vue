@@ -1,6 +1,6 @@
 <template>
     <div class="relative h-80 sm:h-96">
-        <Bar :data="chartData" :options="chartOptions" />
+        <Bar :key="selectedMetric" :data="chartData" :options="chartOptions" />
         <div
             v-if="tooltip.visible"
             class="pointer-events-none absolute z-10 border border-white/15 bg-[#101011] px-3 py-2 text-xs text-white shadow-lg"
@@ -13,16 +13,14 @@
         >
             <div v-for="(line, index) in tooltip.lines" :key="index" class="mb-2 whitespace-nowrap last:mb-0">
                 <div>{{ line.label }}: <span class="text-[#27AE60]">{{ line.counter || 'No data' }}</span> runs ({{ formatRank(line.lbCounter) }})</div>
-                <div>Average: <span class="text-[#27AE60]">{{ line.time || 'No data' }}</span> ({{ formatRank(line.lbAvg) }})</div>
-                <div>Fastest: <span class="text-[#27AE60]">{{ line.fastest || 'No data' }}</span> ({{ formatRank(line.lbFastest) }})</div>
-                <div v-if="line.conversion">Conversion: <span class="text-[#27AE60]">{{ formatConversion(line.conversion.rate) }}</span> ({{ formatRank(line.conversion.rank) }})</div>
+                <div>{{ selectedMetricLabel }}: <span class="text-[#27AE60]">{{ line.time || 'No data' }}</span> ({{ formatRank(line.selectedRank) }})</div>
             </div>
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Bar } from 'vue-chartjs'
 import {
     Chart as ChartJS,
@@ -33,6 +31,7 @@ import {
     CategoryScale,
     LinearScale,
 } from 'chart.js'
+import { getSplitColor } from '@/utils/splitColors.js'
 
 ChartJS.register(Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale)
 
@@ -63,8 +62,14 @@ const props = defineProps({
     segmentStats: {
         type: Object,
         required: true
+    },
+    selectedMetric: {
+        type: String,
+        required: true
     }
 })
+
+const selectedMetricLabel = computed(() => props.selectedMetric === 'fastest' ? 'Fastest' : 'Average')
 
 function formatMsToMinSec(ms) {
     if (!Number.isFinite(ms)) return ''
@@ -77,8 +82,28 @@ function formatRank(rank) {
     return rank == null ? '-' : `#${rank}`
 }
 
-function formatConversion(rate) {
-    return Number.isFinite(rate) ? `${rate.toFixed(1)}%` : '—'
+const dataLabelFont = {
+    weight: 'bold',
+    family: 'Outfit, sans-serif',
+    size: 12
+}
+
+function canFitDataLabel(context) {
+    const value = context.dataset.data[context.dataIndex]
+    if (!Number.isFinite(value) || value <= 0) return false
+
+    const bar = context.chart.getDatasetMeta(context.datasetIndex).data[context.dataIndex]
+    // Use the final (post-animation) width so labels update on data change, not only on hover
+    const barWidth = bar?.getProps(['width'], true).width
+    if (!Number.isFinite(barWidth)) return false
+
+    const canvas = context.chart.ctx
+    canvas.save()
+    canvas.font = `${dataLabelFont.weight} ${dataLabelFont.size}px ${dataLabelFont.family}`
+    const labelWidth = canvas.measureText(formatMsToMinSec(value)).width
+    canvas.restore()
+
+    return labelWidth + 4 <= barWidth
 }
 
 const tooltip = ref({ visible: false, x: 0, y: 0, placeBelow: false, lines: [] })
@@ -107,101 +132,102 @@ function renderTooltip({ chart, tooltip: chartTooltip }) {
         lines: dataPoints.map(dataPoint => {
             const segment = segmentKeys[dataPoint.datasetIndex]
             const period = periodKeys[dataPoint.dataIndex]
-            const segmentIndex = segmentKeys.indexOf(segment)
             const stats = props.segmentStats[segment]?.[period] ?? {}
-            const previousSegmentStats = segmentIndex > 0
-                ? props.segmentStats[segmentKeys[segmentIndex - 1]]?.[period]
-                : null
 
             return {
                 label: dataPoint.dataset.label,
                 time: formatMsToMinSec(dataPoint.raw),
                 counter: stats.counter,
-                conversion: segmentIndex > 0 ? {
-                    rate: previousSegmentStats?.counter > 0
-                        ? stats.counter / previousSegmentStats.counter * 100
-                        : undefined,
-                    rank: stats.lbConversion
-                } : null,
-                fastest: formatMsToMinSec(stats.fastest),
                 lbCounter: stats.lbCounter,
-                lbFastest: stats.lbFastest,
-                lbAvg: stats.lbAvg
+                selectedRank: props.selectedMetric === 'fastest' ? stats.lbFastest : stats.lbAvg
             }
         })
     }
 }
 
-const segmentAverages = props.segmentAverages
-const chartData = {
+const chartData = computed(() => ({
     labels: ['24 hours', '7 Days', '30 Days', 'All Time'],
     datasets: [
         {
             label: 'Overworld',
-            data: [segmentAverages.overworld.avg1d, segmentAverages.overworld.avg7d, segmentAverages.overworld.avg30d, segmentAverages.overworld.avgAT],
-            backgroundColor: '#C9922A',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.overworld?.[period]?.fastest
+                : props.segmentAverages.overworld?.[period]),
+            backgroundColor: getSplitColor('overworld'),
             borderWidth: 0,
         },
         {
             label: 'Nether',
-            data: [segmentAverages.nether.avg1d, segmentAverages.nether.avg7d, segmentAverages.nether.avg30d, segmentAverages.nether.avgAT],
-            backgroundColor: '#512020',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.nether?.[period]?.fastest
+                : props.segmentAverages.nether?.[period]),
+            backgroundColor: getSplitColor('nether'),
             borderWidth: 0,
         },
         {
             label: 'Bastion',
-            data: [segmentAverages.bastion.avg1d, segmentAverages.bastion.avg7d, segmentAverages.bastion.avg30d, segmentAverages.bastion.avgAT],
-            backgroundColor: '#2d2b36',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.bastion?.[period]?.fastest
+                : props.segmentAverages.bastion?.[period]),
+            backgroundColor: getSplitColor('bastion'),
             borderWidth: 0,
         },
         {
             label: 'Fortress',
-            data: [segmentAverages.fortress.avg1d, segmentAverages.fortress.avg7d, segmentAverages.fortress.avg30d, segmentAverages.fortress.avgAT],
-            backgroundColor: '#37181d',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.fortress?.[period]?.fastest
+                : props.segmentAverages.fortress?.[period]),
+            backgroundColor: getSplitColor('fortress'),
             borderWidth: 0,
         },
         {
             label: 'Stronghold',
-            data: [segmentAverages.stronghold.avg1d, segmentAverages.stronghold.avg7d, segmentAverages.stronghold.avg30d, segmentAverages.stronghold.avgAT],
-            backgroundColor: '#686b68',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.stronghold?.[period]?.fastest
+                : props.segmentAverages.stronghold?.[period]),
+            backgroundColor: getSplitColor('stronghold'),
             borderWidth: 0,
         },
         {
             label: 'End',
-            data: [segmentAverages.end.avg1d, segmentAverages.end.avg7d, segmentAverages.end.avg30d, segmentAverages.end.avgAT],
-            backgroundColor: '#A5AB7D',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.end?.[period]?.fastest
+                : props.segmentAverages.end?.[period]),
+            backgroundColor: getSplitColor('end'),
             borderWidth: 0,
         },
         {
             label: 'Outer End',
-            data: [segmentAverages.elytra.avg1d, segmentAverages.elytra.avg7d, segmentAverages.elytra.avg30d, segmentAverages.elytra.avgAT],
-            backgroundColor: '#a170a0',
+            data: periodKeys.map(period => props.selectedMetric === 'fastest'
+                ? props.segmentStats.elytra?.[period]?.fastest
+                : props.segmentAverages.elytra?.[period]),
+            backgroundColor: getSplitColor('elytra'),
             borderWidth: 0,
         }
     ],
-}
+}))
 
-const maxStackedTime = Math.max(
+const maxStackedTime = computed(() => Math.max(
     0,
-    ...chartData.labels.map((_, index) =>
-        chartData.datasets.reduce((total, dataset) => {
+    ...chartData.value.labels.map((_, index) =>
+        chartData.value.datasets.reduce((total, dataset) => {
             const value = dataset.data[index]
             return total + (Number.isFinite(value) ? value : 0)
         }, 0)
     )
-)
-const maxMinutes = maxStackedTime / 60000
-const targetMinuteStep = maxMinutes / 4
-const minuteTickStep = (() => {
+))
+const minuteTickStep = computed(() => {
+    const maxMinutes = maxStackedTime.value / 60000
+    const targetMinuteStep = maxMinutes / 4
     if (targetMinuteStep <= 1) return 60000
 
     const magnitude = 10 ** Math.floor(Math.log10(targetMinuteStep))
     const normalizedStep = targetMinuteStep / magnitude
     const niceStep = normalizedStep <= 1 ? 1 : normalizedStep <= 2 ? 2 : normalizedStep <= 5 ? 5 : 10
     return niceStep * magnitude * 60000
-})()
+})
 
-const chartOptions = {
+const chartOptions = computed(() => ({
     indexAxis: 'y',
     responsive: true,
     maintainAspectRatio: false,
@@ -232,18 +258,11 @@ const chartOptions = {
             anchor: 'center',
             align: 'center',
             clamp: true,
-            display: context => {
-                const value = context.dataset.data[context.dataIndex]
-                return Number.isFinite(value) && value > 0
-            },
+            display: canFitDataLabel,
             formatter: (value) => {
                 return formatMsToMinSec(value);
             },
-            font: {
-                weight: 'bold',
-                family: 'Outfit, sans-serif',
-                size: 12
-            },
+            font: dataLabelFont,
         },
         tooltip: {
             enabled: false,
@@ -275,7 +294,7 @@ const chartOptions = {
             ticks: {
                 color: '#71717a',
                 maxTicksLimit: 5,
-                stepSize: minuteTickStep,
+                stepSize: minuteTickStep.value,
                 font: { family: 'Outfit, sans-serif', size: 12 },
                 callback: value => formatMsToMinSec(value)
             },
@@ -289,5 +308,5 @@ const chartOptions = {
             border: { display: false }
         },
     },
-}
+}))
 </script>

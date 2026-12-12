@@ -1,13 +1,12 @@
 <template>
   <section class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
     <div class="space-y-6">
-      <div v-if="!loading && !error" class="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div class="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <PlayerDetails :advancedData="advancedData" />
-        <div class="flex items-center gap-3">
-          <label for="stats-period" class="text-xs font-medium uppercase tracking-[0.14em] text-zinc-500">Period</label>
+        <div v-if="!loading && !error" class="flex items-center gap-3">
           <div class="relative">
             <select id="stats-period" v-model="selectedDays"
-              class="h-10 appearance-none border border-white/15 bg-[#151517] px-3 pr-9 text-sm text-white outline-none transition focus:border-primarry"
+              class="h-10 appearance-none border border-white/15 bg-[#151517] px-3 pr-9 text-sm text-white outline-none transition hover:border-primarry focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
               @change="changeDay(Number($event.target.value))">
               <option :value="1">24 Hours</option>
               <option :value="7">7 Days</option>
@@ -33,11 +32,23 @@
         <div v-if="pacemanHistoryError" class="border border-red-500 bg-[#151517] px-4 py-3 text-sm text-red-200 lg:col-span-2" role="alert">
           {{ pacemanHistoryError }}
         </div>
+        <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4 lg:col-span-2">
+          <div class="mb-4 flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+            <h2 class="text-sm font-semibold text-zinc-100">RECENT PACES</h2>
+            <router-link
+              :to="{ name: 'PlayerRuns', params: { id: route.params.id } }"
+              class="shrink-0 border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-primarry hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
+            >
+              ALL RUNS
+            </router-link>
+          </div>
+          <PlayerRecentPaces :runs="recentEndRuns" />
+        </article>
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">SPLIT COUNTERS</h2>
+            <h2 class="text-sm font-semibold uppercase text-zinc-100">SPLIT COUNTERS <span class="text-zinc-400">- {{ selectedPeriodName }}</span></h2>
             <p class="mt-1 text-xs text-zinc-500">
-              Number of runs per split by period
+              Number of runs per split
             </p>
           </div>
           <BarChartSplitStats :key="selectedDays" :advancedData="advancedData" />
@@ -45,55 +56,64 @@
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="self-start text-sm font-semibold text-zinc-100">SPLIT TIMINGS</h2>
-              <div class="inline-flex shrink-0 border border-white/10 p-0.5" role="group"
-                aria-label="Split time statistic">
-                <button v-for="metric in splitTimeMetrics" :key="metric.value" type="button"
-                  class="px-3 py-1.5 text-xs font-medium transition"
-                  :class="selectedSplitMetric === metric.value ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'"
-                  :aria-pressed="selectedSplitMetric === metric.value" @click="selectedSplitMetric = metric.value">
-                  {{ metric.label }}
-                </button>
-              </div>
-            </div>
-            <p class="mt-1 text-xs text-zinc-500 sm:-mt-2">
-              {{ selectedSplitMetric === 'fastest' ? 'Fastest' : 'Average' }} split times by period
-            </p>
+            <h2 class="text-sm font-semibold uppercase text-zinc-100">SPLIT TIMINGS <span class="text-zinc-400">- {{ selectedPeriodName }}</span></h2>
+            <p class="mt-1 text-xs text-zinc-500">Average/Fastest split times</p>
           </div>
-          <BarChartAvgFastestSplit :key="selectedDays" :advancedData="advancedData" :selectedMetric="selectedSplitMetric" />
+          <BarChartAvgFastestSplit :key="selectedDays" :advancedData="advancedData" />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">SPLIT RANKINGS</h2>
-            <p class="mt-1 text-xs text-zinc-500">Average/fastest split rankings by period</p>
+            <h2 class="text-sm font-semibold uppercase text-zinc-100">SPLIT RANKINGS <span class="text-zinc-400">- {{ selectedPeriodName }}</span></h2>
+            <p class="mt-1 text-xs text-zinc-500">Average/Fastest split rankings</p>
           </div>
-          <SplitRankingCharts :key="selectedDays" :advancedData="advancedData" />
+          <SplitRankingCharts :key="selectedDays" :advancedData="advancedData" expanded />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
             <h2 class="text-sm font-semibold text-zinc-100">SPLIT HEATMAP</h2>
-            <p class="mt-1 text-xs text-zinc-500">Cumulative split averages across all periods</p>
+            <p class="mt-1 text-xs text-zinc-500">Average split times across all periods</p>
           </div>
-          <div class="mt-7">
-            <SplitPeriodHeatmap :checkpointData="checkpointData" />
-          </div>
+          <SplitPeriodHeatmap :checkpoint-data="checkpointData" />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">INDIVIDUAL SPLIT AVERAGES</h2>
-            <p class="mt-1 text-xs text-zinc-500">Average time for each split by period</p>
+            <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <h2 class="self-start text-sm font-semibold text-zinc-100">
+                {{ selectedSplitMetric === 'fastest' ? 'FASTEST INDIVIDUAL SPLIT' : 'INDIVIDUAL SPLIT AVERAGES' }}
+              </h2>
+              <div class="inline-flex shrink-0 border border-white/10 p-0.5" role="group" aria-label="Split statistic">
+                <button
+                  v-for="metric in splitAverageMetrics"
+                  :key="metric.value"
+                  type="button"
+                  class="px-3 py-1.5 text-xs font-medium transition"
+                  :class="selectedSplitMetric === metric.value ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'"
+                  :aria-pressed="selectedSplitMetric === metric.value"
+                  @click="selectedSplitMetric = metric.value"
+                >
+                  {{ metric.label }}
+                </button>
+              </div>
+            </div>
+            <p class="mt-1 text-xs text-zinc-500 sm:-mt-2">
+              {{ selectedSplitMetric === 'fastest' ? 'Fastest' : 'Average' }} time for each split for every period
+            </p>
           </div>
-          <BarChartAvgSplit :key="route.params.id" :segmentAverages="segmentAverages" :segmentStats="segmentStats" />
+          <BarChartAvgSplit
+            :key="route.params.id"
+            :segment-averages="segmentAverages"
+            :segment-stats="segmentStats"
+            :selected-metric="selectedSplitMetric"
+          />
         </article>
 
         <article class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
           <div class="mb-4 border-b border-white/10 pb-3">
-            <h2 class="text-sm font-semibold text-zinc-100">INDIVIDUAL SPLIT DISTRIBUTION</h2>
-            <p class="mt-1 text-xs text-zinc-500">Spread of individual split times by period</p>
+            <h2 class="text-sm font-semibold uppercase text-zinc-100">INDIVIDUAL SPLIT DISTRIBUTION <span class="text-zinc-400">- {{ selectedPeriodName }}</span></h2>
+            <p class="mt-1 text-xs text-zinc-500">Distribution of individual split times</p>
           </div>
           <BoxPlotChartSplitDistribution :key="selectedDays" :segmentTimes="segmentTimes" :selectedDays="selectedDays" />
         </article>
@@ -103,7 +123,6 @@
             <div>
               <h2 class="text-sm font-semibold text-zinc-100">DAILY ENTERS</h2>
             </div>
-            <p class="mt-1 text-xs text-zinc-500">Daily nether entries</p>
           </div>
           <NetherContributionHeatmap :runs="netherEntries" />
         </article>
@@ -113,9 +132,8 @@
       <article v-if="!loading && !error" class="min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
         <div class="mb-4 border-b border-white/10 pb-3">
           <h2 class="text-sm font-semibold text-zinc-100">PERSONAL BEST HISTORY</h2>
-          <p class="mt-1 text-xs text-zinc-500">Progression of personal best runs over time</p>
         </div>
-        <PlayerProgressionChart :records="progressionRecords" :loading="progressionLoading" :error="progressionError" />
+        <PlayerProgressionChart :records="progressionRecords" :nickname="route.params.id" :loading="progressionLoading" :error="progressionError" empty-message="" />
       </article>
     </div>
 
@@ -126,6 +144,7 @@
 import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PlayerDetails from '@/components/PlayerDetails.vue'
+import PlayerRecentPaces from '@/components/PlayerRecentPaces.vue'
 import { fetchPlayerRunHistory, fetchSharedSplitStats, getPlayerDataByDay, getPlayerCompletionStatsByDay, trimAllDataByPlayerId, getDataLeaderboardByPlayer, getMinecraftProfileName, getPlayerStatsForAllPeriods } from '@/services/playerService.js'
 import BarChartSplitStats from '@/components/BarChartSplitStats.vue'
 import BarChartAvgFastestSplit from '@/components/BarChartAvgFastestSplit.vue'
@@ -175,6 +194,7 @@ const checkpointData = ref(initialPlayerStats.checkpointData)
 const segmentStats = ref(initialPlayerStats.segmentStats)
 const segmentTimes = ref(initialPlayerStats.segmentTimes)
 const netherEntries = ref([])
+const recentEndRuns = ref([])
 const progressionRecords = ref([])
 const progressionLoading = ref(true)
 const progressionError = ref(false)
@@ -184,7 +204,7 @@ const error = ref('')
 const day = ref(1)
 const selectedDays = ref(1)
 const selectedSplitMetric = ref('avg')
-const splitTimeMetrics = [
+const splitAverageMetrics = [
   { value: 'avg', label: 'Average' },
   { value: 'fastest', label: 'Fastest' }
 ]
@@ -197,6 +217,7 @@ const selectedPeriodName = computed(() => {
   }
   return periodLabels[selectedDays.value]
 })
+
 let latestRequest = 0
 let cachedPlayerData = null
 let cachedPlayerId = ''
@@ -302,6 +323,7 @@ const fetchPlayer = async (id, day) => {
   segmentStats.value = emptyStats.segmentStats
   segmentTimes.value = emptyStats.segmentTimes
   netherEntries.value = []
+  recentEndRuns.value = []
   progressionRecords.value = []
   progressionLoading.value = true
   progressionError.value = false
@@ -354,6 +376,13 @@ const fetchPlayer = async (id, day) => {
     netherEntries.value = playerRuns.filter(run =>
       Number.isFinite(run?.nether) && run.nether > 0
     )
+    recentEndRuns.value = playerRuns
+      .filter(run =>
+        Number.isFinite(run?.end) &&
+        run.end > 0 &&
+        Number.isFinite(Date.parse(run?.insertTime))
+      )
+      .sort((a, b) => Date.parse(b.insertTime) - Date.parse(a.insertTime))
 
     if ('error' in progressionResult) {
       console.error('Unable to load player progression:', progressionResult.error)

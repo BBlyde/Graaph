@@ -32,7 +32,7 @@
         <div class="mt-4 flex items-center justify-end gap-3 text-xs text-zinc-500">
             <div class="flex items-center gap-2">
                 <span class="text-xs leading-none">Faster</span>
-                <span class="h-2.5 w-20" style="background: linear-gradient(to right, #166534, #854d0e, #9f1239)" aria-hidden="true"></span>
+                <span class="h-2.5 w-20" style="background: linear-gradient(to right, #166534, #854d0e, #8A1B1A)" aria-hidden="true"></span>
                 <span class="text-xs leading-none">Slower</span>
             </div>
             <span class="text-xs leading-none">*Relative within each split</span>
@@ -57,15 +57,15 @@ const periods = [
     { label: 'All Time', key: 'avgAT' }
 ]
 const splits = [
-    { label: 'Overworld', key: 'nether' },
-    { label: 'Nether', key: 'bastion' },
-    { label: 'Bastion', key: 'fortress' },
-    { label: 'Fortress', key: 'stronghold' },
-    { label: 'Stronghold', key: 'end' },
-    { label: 'End', key: 'elytra' },
-    { label: 'Outer End', key: 'credits' }
+    { label: 'Nether', key: 'nether' },
+    { label: 'Bastion', key: 'bastion' },
+    { label: 'Fortress', key: 'fortress' },
+    { label: 'Stronghold', key: 'stronghold' },
+    { label: 'End', key: 'end' },
+    { label: 'Elytra', key: 'elytra' },
+    { label: 'Credits', key: 'credits' }
 ]
-const colorStops = [[22, 101, 52], [133, 77, 14], [159, 18, 57]]
+const colorStops = [[22, 101, 52], [133, 77, 14], [138, 27, 26]]
 
 const heatmapRows = computed(() => splits.map(split => {
     const values = periods.map(period => props.checkpointData[split.key]?.[period.key])

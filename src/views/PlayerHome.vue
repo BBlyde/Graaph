@@ -1,14 +1,14 @@
 <template>
-    <section class="flex min-h-[calc(100vh-5rem)] items-start justify-center px-5 py-12 sm:py-16">
+    <section class="flex min-h-[calc(100vh-5rem)] items-start justify-center px-5 py-8 sm:px-8 lg:py-10">
         <div class="relative w-full max-w-2xl" @focusin="isSearchFocused = true" @focusout="handleSearchFocusOut">
             <img src="@/assets/logo_only.png" alt="Graaph" class="mx-auto mb-7 h-20 w-auto sm:h-24" />
             <h1 class="text-center text-3xl font-semibold tracking-tight text-white sm:text-4xl">
                 PLAYER STATS
             </h1>
-            <p class="mt-3 text-center text-sm text-zinc-400 sm:text-base">
-                Enter a runner name to explore their statistics
-            </p>
-            <form class="mt-8 w-full" @submit.prevent="goToPlayer">
+            <form class="mt-20 w-full" @submit.prevent="goToPlayer">
+                <p class="mb-2 text-left text-sm text-zinc-400 sm:text-base">
+                    Enter a runner name to explore their statistics
+                </p>
                 <label for="player-username" class="sr-only">Minecraft username</label>
                 <div class="flex border border-white/15 bg-[#151517] p-1.5 transition-colors focus-within:border-primarry">
                     <div class="flex min-w-0 flex-1 items-center gap-3 pl-3 sm:pl-4">
@@ -76,6 +76,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getRunnerHeadUrl } from '@/services/playerService.js'
+import { loadRecentPlayers as readRecentPlayers, saveRecentPlayer as persistRecentPlayer } from '@/services/recentPlayerSearches.js'
 
 const router = useRouter()
 const playerId = ref('')
@@ -88,25 +89,10 @@ const filteredRecentPlayers = computed(() => {
 })
 const isSearchFocused = ref(false)
 const historyError = ref('')
-const storageKey = 'graaph:recent-player-searches'
 
 function loadRecentPlayers() {
     try {
-        const storedPlayers = localStorage.getItem(storageKey)
-        if (storedPlayers === null) return
-
-        const parsedPlayers = JSON.parse(storedPlayers)
-        if (!Array.isArray(parsedPlayers) || parsedPlayers.some(player => typeof player !== 'string')) {
-            throw new Error('Stored player history must be an array of names.')
-        }
-
-        const uniquePlayers = new Map()
-        for (const player of parsedPlayers) {
-            const name = player.trim()
-            const normalizedName = name.toLowerCase()
-            if (name && !uniquePlayers.has(normalizedName)) uniquePlayers.set(normalizedName, name)
-        }
-        recentPlayers.value = [...uniquePlayers.values()].slice(0, 10)
+        recentPlayers.value = readRecentPlayers()
     } catch (error) {
         console.error('Unable to load recent player searches:', error)
         historyError.value = 'Unable to load recent player searches from this browser.'
@@ -114,14 +100,8 @@ function loadRecentPlayers() {
 }
 
 function saveRecentPlayer(name) {
-    const updatedPlayers = [
-        name,
-        ...recentPlayers.value.filter(player => player.toLowerCase() !== name.toLowerCase())
-    ].slice(0, 10)
-
     try {
-        localStorage.setItem(storageKey, JSON.stringify(updatedPlayers))
-        recentPlayers.value = updatedPlayers
+        recentPlayers.value = persistRecentPlayer(name, recentPlayers.value)
         historyError.value = ''
     } catch (error) {
         console.error('Unable to save recent player searches:', error)
@@ -146,27 +126,3 @@ function handleSearchFocusOut(event) {
 onMounted(loadRecentPlayers)
 </script>
 
-<style scoped>
-.search-history-scrollbar {
-    scrollbar-color: #3f3f46 transparent;
-    scrollbar-width: thin;
-}
-
-.search-history-scrollbar::-webkit-scrollbar {
-    width: 8px;
-}
-
-.search-history-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.search-history-scrollbar::-webkit-scrollbar-thumb {
-    background: #3f3f46;
-    border: 2px solid #151517;
-    border-radius: 9999px;
-}
-
-.search-history-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #52525b;
-}
-</style>

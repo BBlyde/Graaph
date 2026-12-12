@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+:root {
+    --split-color-overworld: #ad750d;
+    --split-color-nether: #660c0e;
+    --split-color-bastion: #262626;
+    --split-color-fortress: #3d111e;
+    --split-color-stronghold: #5e5e64;
+    --split-color-end: #b3a578;
+    --split-color-elytra: #a14a71;
+    --split-color-credits: #116965;
+    --split-color-finish: #0f5d86;
+}
+
 @theme {
     --font-primary: "Outfit", sans-serif;
     --color-primarry: #27AE60;

@@ -1,14 +1,15 @@
 <template>
   <div>
     <div v-if="loading" class="flex h-72 items-center justify-center text-sm text-zinc-400" role="status">
-      Loading run history...
+      {{ props.loadingMessage }}
     </div>
     <p v-else-if="error" class="flex h-72 items-center justify-center text-sm text-red-200" role="alert">
       Unable to load the progression sheet.
     </p>
-    <div v-else class="relative h-72 sm:h-96">
-      <p v-if="!records.length" class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-zinc-500">
-        No run history
+    <div v-else>
+      <div class="relative h-72 sm:h-96">
+      <p v-if="!allRecords.length && props.emptyMessage" class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-zinc-500">
+        {{ props.emptyMessage }}
       </p>
       <div
         v-if="activeInterval"
@@ -28,21 +29,45 @@
         }"
         role="tooltip"
       >
-        <div class="-mx-3 mb-1 border-b border-white/15 px-3 pb-1 font-semibold">{{ tooltip.title }}</div>
-        <div><span class="text-[#27AE60]">{{ tooltip.time }}</span> IGT</div>
+        <div
+          class="-mx-3 mb-1 border-b border-white/15 px-3 pb-1 font-semibold"
+          :class="props.recordLabel === 'WR' ? 'flex items-center gap-2' : ''"
+        >
+          <img
+            v-if="props.recordLabel === 'WR'"
+            :src="getRunnerHeadUrl(tooltip.runner)"
+            alt=""
+            aria-hidden="true"
+            class="h-5 w-5 shrink-0 border border-white/10 object-cover"
+          />
+          <span>{{ tooltip.title }}</span>
+        </div>
+        <div><span class="text-[#27AE60]">{{ tooltip.time }}</span></div>
         <div>{{ tooltip.date }}</div>
         <div>
           <template v-if="tooltip.isCurrent"><span class="text-[#27AE60]">{{ tooltip.days }}</span> days ago</template>
           <template v-else-if="tooltip.days !== null">Stood for <span class="text-[#27AE60]">{{ tooltip.days }}</span> days</template>
         </div>
       </div>
+      </div>
+      <div v-if="comparisonRecords" class="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-2 text-xs text-zinc-400">
+        <span class="inline-flex items-center gap-2">
+          <span class="h-0.5 w-4 bg-slate-300" aria-hidden="true"></span>
+          {{ nickname }}
+        </span>
+        <span class="inline-flex items-center gap-2">
+          <span class="h-0.5 w-4 bg-primarry" aria-hidden="true"></span>
+          {{ comparisonNickname }}
+        </span>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Line } from 'vue-chartjs'
+import { getRunnerHeadUrl } from '@/services/playerService.js'
 import {
   Chart as ChartJS,
   LineController,
@@ -58,6 +83,18 @@ const props = defineProps({
     type: Array,
     required: true
   },
+  comparisonRecords: {
+    type: Array,
+    default: null
+  },
+  nickname: {
+    type: String,
+    default: ''
+  },
+  comparisonNickname: {
+    type: String,
+    default: ''
+  },
   loading: {
     type: Boolean,
     default: false
@@ -65,11 +102,76 @@ const props = defineProps({
   error: {
     type: Boolean,
     default: false
+  },
+  recordLabel: {
+    type: String,
+    default: 'PB'
+  },
+  loadingMessage: {
+    type: String,
+    default: 'Loading run history...'
+  },
+  emptyMessage: {
+    type: String,
+    default: 'No run history'
   }
 })
 
 const activeInterval = ref(null)
 const hovered = ref(null)
+const runnerHeadImages = ref([])
+let imageLoadGeneration = 0
+
+watch(
+  () => [props.records, props.comparisonRecords, props.recordLabel, props.nickname, props.comparisonNickname],
+  ([records, comparisonRecords, recordLabel, nickname, comparisonNickname]) => {
+    const generation = ++imageLoadGeneration
+    if (recordLabel !== 'WR' && !comparisonRecords && !nickname) {
+      runnerHeadImages.value = []
+      return
+    }
+
+    const series = comparisonRecords
+      ? [
+          { records, nickname },
+          { records: comparisonRecords, nickname: comparisonNickname }
+        ]
+      : [{ records, nickname }]
+    const markers = series.map(player => player.records.map(() => null))
+    runnerHeadImages.value = markers
+    const destinationsByRunner = new Map()
+    series.forEach((player, seriesIndex) => {
+      player.records.forEach((record, index) => {
+        const runner = recordLabel === 'WR' ? record.runner : player.nickname
+        if (!runner) return
+        if (!destinationsByRunner.has(runner)) destinationsByRunner.set(runner, [])
+        destinationsByRunner.get(runner).push({ seriesIndex, index })
+      })
+    })
+
+    destinationsByRunner.forEach((destinations, runner) => {
+      const image = new Image()
+      image.onload = () => {
+        if (generation !== imageLoadGeneration) return
+
+        const marker = document.createElement('canvas')
+        marker.width = 12
+        marker.height = 12
+        const context = marker.getContext('2d')
+        if (!context) return
+
+        context.drawImage(image, 0, 0, marker.width, marker.height)
+        const nextMarkers = runnerHeadImages.value.map(playerMarkers => [...playerMarkers])
+        destinations.forEach(({ seriesIndex, index }) => {
+          nextMarkers[seriesIndex][index] = marker
+        })
+        runnerHeadImages.value = nextMarkers
+      }
+      image.src = getRunnerHeadUrl(runner)
+    })
+  },
+  { immediate: true }
+)
 
 const formatDuration = milliseconds => {
   const totalSeconds = Math.floor(milliseconds / 1000)
@@ -82,17 +184,31 @@ const formatDuration = milliseconds => {
 const tooltip = computed(() => {
   if (!hovered.value) return null
   const { index } = hovered.value
-  const record = props.records[index]
+  const records = hovered.value.playerIndex === 1 ? props.comparisonRecords ?? [] : props.records
+  const record = records[index]
   if (!record) return null
 
-  const recordsByTime = [...props.records].sort((a, b) => a.time - b.time)
+  const recordsByTime = [...records].sort((a, b) => a.time - b.time)
   const isCurrent = record.time === recordsByTime[0].time
-  const nextPB = props.records.slice(index + 1).find(next => next.time < record.time)
+  const nextPB = records.slice(index + 1).find(next => next.time < record.time)
   const end = isCurrent ? Date.now() : nextPB?.timestamp
+  const recordNumber = recordsByTime.findIndex(item => item.time === record.time)
+  const baseTitle = props.recordLabel === 'WR'
+    ? `${record.runner} ${isCurrent ? 'WR' : `FWR #${recordNumber}`}`
+    : isCurrent
+      ? `Current ${props.recordLabel}`
+      : `Former ${props.recordLabel} #${recordNumber}`
+  const playerName = hovered.value.playerIndex === 1
+    ? props.comparisonNickname
+    : props.nickname
+  const title = props.comparisonRecords
+    ? `${playerName} - ${baseTitle}`
+    : baseTitle
 
   return {
     ...hovered.value,
-    title: isCurrent ? 'Current PB' : `Former PB #${recordsByTime.findIndex(item => item.time === record.time)}`,
+    title,
+    runner: record.runner ?? playerName,
     time: formatDuration(record.time),
     date: new Date(record.timestamp).toLocaleDateString('en-US', {
       month: 'short',
@@ -105,33 +221,57 @@ const tooltip = computed(() => {
   }
 })
 
+const allRecords = computed(() => props.comparisonRecords
+  ? [...props.records, ...props.comparisonRecords]
+  : props.records
+)
 const chartData = computed(() => {
-  const points = props.records.map(record => ({ x: record.timestamp, y: record.time }))
-  const lastRecord = points[points.length - 1]
-  if (lastRecord && lastRecord.x < Date.now()) {
-    points.push({ x: Date.now(), y: lastRecord.y })
-  }
-
+  const isWorldRecord = props.recordLabel === 'WR'
+  const pointImages = runnerHeadImages.value
+  const series = props.comparisonRecords
+    ? [
+      { records: props.records, nickname: props.nickname, color: '#f4f4f5' },
+      { records: props.comparisonRecords, nickname: props.comparisonNickname, color: '#27AE60' }
+      ]
+    : [{ records: props.records, nickname: props.nickname, color: '#cbd5e1' }]
   return {
     labels: [],
-    datasets: [{
-      data: points,
-      borderColor: '#cbd5e1',
-      backgroundColor: '#27AE60',
-      borderWidth: 2,
-      pointRadius: context => context.dataIndex < props.records.length ? 6 : 0,
-      pointHoverRadius: context => context.dataIndex < props.records.length ? 8 : 0,
-      pointBorderColor: '#151517',
-      pointBorderWidth: 2,
-      pointStyle: 'rect',
-      stepped: 'before',
-      tension: 0
-    }]
+    datasets: series.map(player => {
+      const points = player.records.map(record => ({ x: record.timestamp, y: record.time }))
+      const lastRecord = points[points.length - 1]
+      if (lastRecord && lastRecord.x < Date.now()) {
+        points.push({ x: Date.now(), y: lastRecord.y })
+      }
+
+      return {
+        label: player.nickname,
+        data: points,
+        borderColor: player.color,
+        backgroundColor: '#27AE60',
+        pointBackgroundColor: props.comparisonRecords ? player.color : '#27AE60',
+        borderWidth: 2,
+        pointRadius: context => context.dataIndex < player.records.length
+          ? isWorldRecord ? 4 : 6
+          : 0,
+        pointHoverRadius: context => context.dataIndex < player.records.length
+          ? isWorldRecord ? 5 : 8
+          : 0,
+        pointBorderColor: '#151517',
+        pointBorderWidth: 2,
+        pointStyle: context => {
+          if (!isWorldRecord && !props.comparisonRecords && !props.nickname) return 'rect'
+          return pointImages[context.datasetIndex]?.[context.dataIndex] ?? 'rect'
+        },
+        stepped: 'before',
+        tension: 0
+      }
+    })
   }
 })
 
 const chartOptions = computed(() => {
-  const times = props.records.map(record => record.time)
+  const times = allRecords.value.map(record => record.time)
+  const timestamps = allRecords.value.map(record => record.timestamp).filter(Number.isFinite)
   const hour = 60 * 60 * 1000
   const hasRecords = times.length > 0
   const fastest = hasRecords ? Math.min(...times) : 0
@@ -159,8 +299,8 @@ const chartOptions = computed(() => {
     scales: {
       x: {
         type: 'linear',
-        min: props.records[0]?.timestamp ?? Date.now() - 365 * 24 * hour,
-        max: Math.max(Date.now(), props.records[props.records.length - 1]?.timestamp ?? 0),
+        min: timestamps.length ? Math.min(...timestamps) : Date.now() - 365 * 24 * hour,
+        max: Math.max(Date.now(), ...timestamps),
         ticks: {
           color: '#71717a',
           font: { family: 'Outfit, sans-serif', size: 12 },
@@ -202,27 +342,48 @@ const hoverHighlightPlugin = {
     }
     if (event.type !== 'mousemove') return
 
-    const scale = chart.scales.x
-    const timestamp = scale.getValueForPixel(event.x)
-    let index = props.records.length - 1
-    while (index >= 0 && props.records[index].timestamp > timestamp) index--
-    if (index < 0) {
+    const xScale = chart.scales.x
+    const yScale = chart.scales.y
+    const timestamp = xScale.getValueForPixel(event.x)
+    const series = props.comparisonRecords
+      ? [props.records, props.comparisonRecords]
+      : [props.records]
+    const candidates = series.flatMap((records, playerIndex) => {
+      let index = records.length - 1
+      while (index >= 0 && records[index].timestamp > timestamp) index--
+      if (index < 0) return []
+
+      return [{
+        records,
+        index,
+        playerIndex,
+        y: yScale.getPixelForValue(records[index].time)
+      }]
+    })
+    const selected = candidates.reduce((nearest, candidate) => (
+      !nearest || Math.abs(candidate.y - event.y) < Math.abs(nearest.y - event.y)
+        ? candidate
+        : nearest
+    ), null)
+    if (!selected) {
       activeInterval.value = null
       hovered.value = null
       return
     }
 
-    const next = props.records[index + 1]
+    const { records, index, playerIndex, y } = selected
+    const next = records[index + 1]
     activeInterval.value = {
-      left: scale.getPixelForValue(props.records[index].timestamp),
-      right: next ? scale.getPixelForValue(next.timestamp) : chart.chartArea.right
+      left: xScale.getPixelForValue(records[index].timestamp),
+      right: next ? xScale.getPixelForValue(next.timestamp) : chart.chartArea.right
     }
     const alignRight = event.x > chart.width / 2
-    const alignBottom = event.y > chart.height / 2
+    const alignBottom = y > chart.height / 2
     hovered.value = {
       index,
+      playerIndex,
       x: event.x + (alignRight ? -12 : 12),
-      y: event.y + (alignBottom ? -12 : 12),
+      y: y + (alignBottom ? -12 : 12),
       alignRight,
       alignBottom
     }

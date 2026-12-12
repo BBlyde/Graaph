@@ -1,11 +1,6 @@
 # ROADMAP
 P0
-redire la période dans la description du graph, ()?
-split averages en mode fastest
-
-page accueil : box recent completion, Compteur de splis journalier (nether et end exit), meilleur joueur avg &number pour chaque split & chaque period & history wr
-
-stats page : comme page accueil paceman
+leaderboard coop?
 
 P1
 responsive

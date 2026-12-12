@@ -46,3 +46,45 @@ test('ranking store persists runner identities, history rows, and snapshots', ()
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('ranking store pages completion histories newest first without skipping cursor ties', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'graaph-completions-'))
+  const store = new RankingStore(join(directory, 'rankings.sqlite'))
+  try {
+    store.addRunner({ uuid: 'uuid-one', nickname: 'RunnerOne', source: 'aa' })
+    store.addRunner({ uuid: 'uuid-two', nickname: 'RunnerTwo', source: 'aa' })
+    store.insertRuns('uuid-one', 'RunnerOne', [
+      { id: 12, lastUpdated: 1_000, finish: 180_000 },
+      { id: 13, lastUpdated: 1_000, finish: 0 },
+      { id: 14, lastUpdated: 1_000, finish: 190_000 }
+    ])
+    store.insertRuns('uuid-two', 'RunnerTwo', [
+      { id: 21, lastUpdated: 1_000, finish: 200_000 },
+      { id: 22, lastUpdated: 2_000, finish: 210_000 }
+    ])
+
+    const firstPage = store.getCompletionRunsPage(null, 2)
+    const secondPage = store.getCompletionRunsPage({
+      lastUpdated: firstPage.runs[1].lastUpdated,
+      uuid: firstPage.runs[1].uuid,
+      id: firstPage.runs[1].id
+    }, 2)
+
+    assert.deepEqual(firstPage.runs.map(run => [run.nickname, run.id]), [
+      ['RunnerTwo', 22],
+      ['RunnerTwo', 21]
+    ])
+    assert.deepEqual(secondPage.runs.map(run => [run.nickname, run.id]), [
+      ['RunnerOne', 14],
+      ['RunnerOne', 12]
+    ])
+    assert.equal(firstPage.total, 4)
+    assert.equal(firstPage.hasMore, true)
+    assert.equal(secondPage.total, null)
+    assert.equal(secondPage.hasMore, false)
+    assert.equal(firstPage.runs[0].insertTime, new Date(2_000).toISOString())
+  } finally {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

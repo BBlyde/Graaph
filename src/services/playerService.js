@@ -200,7 +200,7 @@ function parseSheetDuration(value) {
   return (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) * 1000
 }
 
-export async function fetchPlayerProgression(nickname) {
+async function fetchProgressionSheetRows() {
   const response = await fetch(progressionSheetUrl)
   if (!response.ok) throw new Error(`Progression sheet error (${response.status})`)
 
@@ -216,24 +216,31 @@ export async function fetchPlayerProgression(nickname) {
     throw new Error('Invalid progression sheet columns')
   }
 
+  return { rows, columns }
+}
+
+function parseProgressionRecord(row, columns) {
+  const timestamp = parseSheetDate(row[columns.Date] ?? '')
+  const time = parseSheetDuration(row[columns.IGT] ?? '')
+  if (timestamp === null || time === null) {
+    throw new Error('Invalid run in progression sheet')
+  }
+  return {
+    timestamp,
+    time,
+    link: row[columns.Link]?.trim() ?? '',
+    status: row[columns.Status]?.trim() || 'Unknown'
+  }
+}
+
+export async function fetchPlayerProgression(nickname) {
+  const { rows, columns } = await fetchProgressionSheetRows()
   const requestedPlayer = nickname.trim().toLowerCase()
   const requestedPlayers = await getMappedPlayerNames(requestedPlayer)
   let bestTime = Infinity
   return rows
     .filter(row => requestedPlayers.has(row[columns.Runner]?.trim().toLowerCase()))
-    .map(row => {
-      const timestamp = parseSheetDate(row[columns.Date] ?? '')
-      const time = parseSheetDuration(row[columns.IGT] ?? '')
-      if (timestamp === null || time === null) {
-        throw new Error('Invalid run in progression sheet')
-      }
-      return {
-        timestamp,
-        time,
-        link: row[columns.Link]?.trim() ?? '',
-        status: row[columns.Status]?.trim() || 'Unknown'
-      }
-    })
+    .map(row => parseProgressionRecord(row, columns))
     .sort((a, b) => a.timestamp - b.timestamp)
     .filter(record => {
       if (record.time >= bestTime) return false
@@ -242,19 +249,556 @@ export async function fetchPlayerProgression(nickname) {
     })
 }
 
+export async function fetchWorldRecordProgression() {
+  const { rows, columns } = await fetchProgressionSheetRows()
+  const records = rows
+    .filter(row => row[columns.Runner]?.trim())
+    .map(row => ({
+      ...parseProgressionRecord(row, columns),
+      runner: row[columns.Runner].trim()
+    }))
+    .sort((a, b) => a.timestamp - b.timestamp || a.time - b.time)
+
+  const bestRecordByDate = new Map()
+  for (const record of records) {
+    const bestForDate = bestRecordByDate.get(record.timestamp)
+    if (!bestForDate || record.time < bestForDate.time) {
+      bestRecordByDate.set(record.timestamp, record)
+    }
+  }
+
+  let bestTime = Infinity
+  return [...bestRecordByDate.values()].filter(record => {
+    if (record.time >= bestTime) return false
+    bestTime = record.time
+    return true
+  })
+}
+
 /* Calling the Paceman API */
-export async function fetchDataPacemanApi() {
-  return getCachedRequest('paceman:all-data:9999', async () => {
-    const requestUrl = '/api/paceman/all-data?days=9999'
+export async function fetchDataPacemanApi(days = 9999) {
+  if (![1, 7, 30, 9999].includes(days)) {
+    throw new Error('Invalid Paceman AA period')
+  }
+
+  return getCachedRequest(`paceman:all-data:${days}`, async () => {
+    const requestUrl = `/api/paceman/all-data?days=${days}`
     console.info(`[api:frontend] GET ${requestUrl}`)
     const response = await fetch(requestUrl)
     if (!response.ok) throw new Error(`Paceman backend API error (${response.status})`)
     const payload = await response.json()
-    if (payload?.days !== 9999 || !Array.isArray(payload.data)) {
+    if (payload?.days !== days || !Array.isArray(payload.data)) {
       throw new Error('Invalid Paceman backend AA data response')
     }
     return payload.data
   })
+}
+
+export async function fetchRecentGlobalCompletions() {
+  for (const days of [1, 7, 30, 9999]) {
+    const data = await fetchDataPacemanApi(days)
+    const completions = data
+      .filter(run =>
+        typeof run?.nickname === 'string' &&
+        run.nickname.trim() &&
+        Number.isFinite(run?.finish) &&
+        run.finish > 0 &&
+        Number.isFinite(Date.parse(run?.insertTime))
+      )
+      .sort((left, right) => Date.parse(right.insertTime) - Date.parse(left.insertTime))
+      .slice(0, 3)
+
+    if (completions.length === 3 || days === 9999) return completions
+  }
+
+  return []
+}
+
+export async function fetchGlobalCompletionsPage(cursor = null) {
+  const params = new URLSearchParams({ limit: '100' })
+  if (cursor) {
+    params.set('beforeLastUpdated', String(cursor.lastUpdated))
+    params.set('beforeUuid', cursor.uuid)
+    params.set('beforeId', String(cursor.id))
+  }
+  const requestUrl = `/api/completions?${params}`
+  const cacheKey = `paceman:global-completions:${JSON.stringify(cursor)}`
+
+  return getCachedRequest(cacheKey, async () => {
+    console.info(`[api:frontend] GET ${requestUrl}`)
+    const response = await fetch(requestUrl)
+    if (!response.ok) throw new Error(`Global completions API error (${response.status})`)
+    const payload = await response.json()
+    if (
+      !Array.isArray(payload?.runs) ||
+      !(payload.total === null || Number.isInteger(payload.total) && payload.total >= 0) ||
+      !(payload.nextCursor === null || (
+        Number.isSafeInteger(payload.nextCursor?.lastUpdated) &&
+        typeof payload.nextCursor?.uuid === 'string' &&
+        payload.nextCursor.uuid.trim() &&
+        Number.isInteger(payload.nextCursor?.id) &&
+        payload.nextCursor.id >= 0
+      ))
+    ) {
+      throw new Error('Invalid global completions response')
+    }
+
+    const runs = payload.runs.map(run => {
+      if (
+        !run ||
+        typeof run !== 'object' ||
+        typeof run.nickname !== 'string' ||
+        !run.nickname.trim() ||
+        typeof run.insertTime !== 'string' ||
+        !Number.isFinite(Date.parse(run.insertTime)) ||
+        !Number.isFinite(run.finish) ||
+        run.finish <= 0 ||
+        !Number.isSafeInteger(run.lastUpdated) ||
+        typeof run.uuid !== 'string' ||
+        !Number.isInteger(run.id)
+      ) {
+        throw new Error('Invalid global completion run')
+      }
+      return run
+    })
+
+    return {
+      runs,
+      total: payload.total,
+      nextCursor: payload.nextCursor
+    }
+  })
+}
+
+const splitCountDefinitions = [
+  { key: 'nether', label: 'Nether' },
+  { key: 'bastion', label: 'Bastion' },
+  { key: 'fortress', label: 'Fortress' },
+  { key: 'stronghold', label: 'Stronghold' },
+  { key: 'end', label: 'End' },
+  { key: 'elytra', label: 'Elytra' },
+  { key: 'credits', label: 'Credits' },
+  { key: 'finish', label: 'Completion' }
+]
+
+export async function fetchGlobalSplitCounts(days = 1, now = Date.now()) {
+  if (![1, 7, 30, 9999].includes(days)) {
+    throw new Error('Invalid Paceman AA period')
+  }
+
+  if (days === 9999) {
+    return getCachedRequest('rankings:global-split-counts:9999', async () => {
+      const requestUrl = '/api/split-counts?days=9999'
+      console.info(`[api:frontend] GET ${requestUrl}`)
+      const response = await fetch(requestUrl)
+      if (!response.ok) throw new Error(`All-time split counts API error (${response.status})`)
+      const payload = await response.json()
+      if (
+        payload?.days !== 9999 ||
+        typeof payload.updatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(payload.updatedAt)) ||
+        !payload.counts ||
+        typeof payload.counts !== 'object' ||
+        Array.isArray(payload.counts)
+      ) {
+        throw new Error('Invalid all-time split counts response')
+      }
+
+      return splitCountDefinitions.map(({ key, label }) => {
+        const count = payload.counts[key]
+        if (!Number.isInteger(count) || count < 0) {
+          throw new Error(`Invalid all-time ${key} count`)
+        }
+        return { key, label, count }
+      })
+    })
+  }
+
+  const runs = await fetchDataPacemanApi(days)
+  return getGlobalSplitCounts(runs, days, now)
+}
+
+export function getGlobalSplitCounts(runs, days = 1, now = Date.now()) {
+  if (![1, 7, 30, 9999].includes(days)) {
+    throw new Error('Invalid Paceman AA period')
+  }
+  const cutoff = now - 24 * 60 * 60 * 1000 * days
+  const splitCounts = splitCountDefinitions.map(split => ({ ...split, count: 0 }))
+
+  for (const run of runs) {
+    const timestamp = Date.parse(run?.insertTime)
+    if (!Number.isFinite(timestamp) || timestamp < cutoff || timestamp > now) continue
+
+    if (Number.isFinite(run.finish) && run.finish > 0) {
+      splitCounts[7].count++
+    }
+
+    if (!hasReachedNetherOrEnd(run)) continue
+
+    for (const split of splitCounts.slice(0, 7)) {
+      if (Number.isFinite(run[split.key]) && run[split.key] > 0) split.count++
+    }
+  }
+
+  return splitCounts
+}
+
+async function fetchAllTimeGlobalSplitLeaders() {
+  return getCachedRequest('rankings:global-split-leaders:9999', async () => {
+    const requestUrl = '/api/split-leaders?days=9999'
+    console.info(`[api:frontend] GET ${requestUrl}`)
+    const response = await fetch(requestUrl)
+    if (!response.ok) throw new Error(`All-time split leaders API error (${response.status})`)
+    const payload = await response.json()
+    if (
+      payload?.days !== 9999 ||
+      typeof payload.updatedAt !== 'string' ||
+      !Number.isFinite(Date.parse(payload.updatedAt)) ||
+      !payload.leaders ||
+      typeof payload.leaders !== 'object' ||
+      Array.isArray(payload.leaders)
+    ) {
+      throw new Error('Invalid all-time split leaders response')
+    }
+
+    return splitCountDefinitions.map(({ key, label }) => {
+      const leader = payload.leaders[key]
+      if (!leader || typeof leader !== 'object') {
+        throw new Error(`Invalid all-time ${key} leaders`)
+      }
+      const { most, average, fastest } = leader
+      if (
+        (most !== null && (
+          typeof most?.nickname !== 'string' || !most.nickname.trim() ||
+          !Number.isInteger(most.count) || most.count < 1
+        )) ||
+        (average !== null && (
+          typeof average?.nickname !== 'string' || !average.nickname.trim() ||
+          !Number.isFinite(average.average) || average.average <= 0 ||
+          !Number.isInteger(average.count) || average.count < 1
+        )) ||
+        (fastest !== null && (
+          typeof fastest?.nickname !== 'string' || !fastest.nickname.trim() ||
+          !Number.isFinite(fastest.time) || fastest.time <= 0
+        ))
+      ) {
+        throw new Error(`Invalid all-time ${key} leader values`)
+      }
+      return { key, label, most, average, fastest }
+    })
+  })
+}
+
+function getSplitPeriodCutoff(days, now) {
+  if (![1, 7, 30].includes(days)) throw new Error('Invalid Paceman AA period')
+  return now - 24 * 60 * 60 * 1000 * days
+}
+
+export async function fetchTopGlobalSplitRunners(days = 1, now = Date.now()) {
+  if (days === 9999) {
+    const leaders = await fetchAllTimeGlobalSplitLeaders()
+    return leaders.map(({ key, label, most }) => ({
+      key,
+      label,
+      count: most?.count ?? 0,
+      nickname: most?.nickname ?? null
+    }))
+  }
+  const runs = await fetchDataPacemanApi(days)
+  return getTopGlobalSplitRunners(runs, days, now)
+}
+
+export function getTopGlobalSplitRunners(runs, days = 1, now = Date.now()) {
+  const cutoff = getSplitPeriodCutoff(days, now)
+  const runnerCountsBySplit = new Map(
+    splitCountDefinitions.map(split => [split.key, new Map()])
+  )
+
+  for (const run of runs) {
+    const timestamp = Date.parse(run?.insertTime)
+    const nickname = typeof run?.nickname === 'string' ? run.nickname.trim() : ''
+    if (!Number.isFinite(timestamp) || timestamp < cutoff || timestamp > now || !nickname) continue
+
+    const runnerKey = nickname.toLowerCase()
+    const increment = splitKey => {
+      const runnerCounts = runnerCountsBySplit.get(splitKey)
+      const current = runnerCounts.get(runnerKey)
+      runnerCounts.set(runnerKey, {
+        nickname: current?.nickname ?? nickname,
+        count: (current?.count ?? 0) + 1
+      })
+    }
+
+    if (Number.isFinite(run.finish) && run.finish > 0) increment('finish')
+    if (!hasReachedNetherOrEnd(run)) continue
+
+    for (const split of splitCountDefinitions.slice(0, 7)) {
+      if (Number.isFinite(run[split.key]) && run[split.key] > 0) increment(split.key)
+    }
+  }
+
+  return splitCountDefinitions.map(split => {
+    const runners = runnerCountsBySplit.get(split.key)
+    const topRunner = [...runners.values()].reduce(
+      (top, runner) => !top || runner.count > top.count ? runner : top,
+      null
+    )
+    return {
+      ...split,
+      count: topRunner?.count ?? 0,
+      nickname: topRunner?.nickname ?? null
+    }
+  })
+}
+
+export async function fetchBestGlobalAverageSplits(days = 1, now = Date.now()) {
+  if (days === 9999) {
+    const leaders = await fetchAllTimeGlobalSplitLeaders()
+    return leaders.map(({ key, label, average }) => ({
+      key,
+      label,
+      nickname: average?.nickname ?? null,
+      average: average?.average ?? null,
+      count: average?.count ?? 0
+    }))
+  }
+  const runs = await fetchDataPacemanApi(days)
+  return getBestGlobalAverageSplits(runs, days, now)
+}
+
+export function getBestGlobalAverageSplits(runs, days = 1, now = Date.now()) {
+  const cutoff = getSplitPeriodCutoff(days, now)
+  const runnerStatsBySplit = new Map(
+    splitCountDefinitions.map(split => [split.key, new Map()])
+  )
+
+  for (const run of runs) {
+    const timestamp = Date.parse(run?.insertTime)
+    const nickname = typeof run?.nickname === 'string' ? run.nickname.trim() : ''
+    if (!Number.isFinite(timestamp) || timestamp < cutoff || timestamp > now || !nickname) continue
+
+    const runnerKey = nickname.toLowerCase()
+    const addTime = (splitKey, time) => {
+      const runnerStats = runnerStatsBySplit.get(splitKey)
+      const current = runnerStats.get(runnerKey)
+      runnerStats.set(runnerKey, {
+        nickname: current?.nickname ?? nickname,
+        sum: (current?.sum ?? 0) + time,
+        count: (current?.count ?? 0) + 1
+      })
+    }
+
+    if (Number.isFinite(run.finish) && run.finish > 0) addTime('finish', run.finish)
+    if (!hasReachedNetherOrEnd(run)) continue
+
+    for (const split of splitCountDefinitions.slice(0, 7)) {
+      if (Number.isFinite(run[split.key]) && run[split.key] > 0) {
+        addTime(split.key, run[split.key])
+      }
+    }
+  }
+
+  return splitCountDefinitions.map(split => {
+    const runners = [...runnerStatsBySplit.get(split.key).values()]
+      .map(runner => ({ ...runner, average: runner.sum / runner.count }))
+      .sort((left, right) =>
+        left.average - right.average ||
+        left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+      )
+    const bestRunner = runners[0]
+    return {
+      ...split,
+      nickname: bestRunner?.nickname ?? null,
+      average: bestRunner?.average ?? null,
+      count: bestRunner?.count ?? 0
+    }
+  })
+}
+
+export async function fetchFastestGlobalSplits(days = 1, now = Date.now()) {
+  if (days === 9999) {
+    const leaders = await fetchAllTimeGlobalSplitLeaders()
+    return leaders.map(({ key, label, fastest }) => ({
+      key,
+      label,
+      nickname: fastest?.nickname ?? null,
+      time: fastest?.time ?? null
+    }))
+  }
+  const runs = await fetchDataPacemanApi(days)
+  return getFastestGlobalSplits(runs, days, now)
+}
+
+export function getFastestGlobalSplits(runs, days = 1, now = Date.now()) {
+  const cutoff = getSplitPeriodCutoff(days, now)
+  const fastestBySplit = new Map(splitCountDefinitions.map(split => [split.key, null]))
+
+  for (const run of runs) {
+    const timestamp = Date.parse(run?.insertTime)
+    const nickname = typeof run?.nickname === 'string' ? run.nickname.trim() : ''
+    if (!Number.isFinite(timestamp) || timestamp < cutoff || timestamp > now || !nickname) continue
+
+    const updateFastest = (splitKey, time) => {
+      if (!Number.isFinite(time) || time <= 0) return
+      const current = fastestBySplit.get(splitKey)
+      if (!current || time < current.time) {
+        fastestBySplit.set(splitKey, { nickname, time })
+      }
+    }
+
+    updateFastest('finish', run.finish)
+    if (!hasReachedNetherOrEnd(run)) continue
+    for (const split of splitCountDefinitions.slice(0, 7)) {
+      updateFastest(split.key, run[split.key])
+    }
+  }
+
+  return splitCountDefinitions.map(split => {
+    const fastest = fastestBySplit.get(split.key)
+    return {
+      ...split,
+      nickname: fastest?.nickname ?? null,
+      time: fastest?.time ?? null
+    }
+  })
+}
+
+export async function fetchGlobalStatsSnapshot(days = 1) {
+  if (![1, 7, 30, 9999].includes(days)) {
+    throw new Error('Invalid global stats period')
+  }
+
+  return getCachedRequest(`rankings:global-stats:${days}`, async () => {
+    const requestUrl = `/api/global-stats?days=${days}`
+    console.info(`[api:frontend] GET ${requestUrl}`)
+    const response = await fetch(requestUrl)
+    if (!response.ok) throw new Error(`Global stats API error (${response.status})`)
+    const payload = await response.json()
+    if (
+      payload?.days !== days ||
+      typeof payload.updatedAt !== 'string' ||
+      !Number.isFinite(Date.parse(payload.updatedAt)) ||
+      !Array.isArray(payload.players)
+    ) {
+      throw new Error('Invalid global stats response')
+    }
+
+    for (const player of payload.players) {
+      const validStats = stats =>
+        stats &&
+        typeof stats === 'object' &&
+        !Array.isArray(stats) &&
+        Number.isFinite(stats.counter) &&
+        stats.counter >= 0 &&
+        ['avg', 'fastest', 'conversion'].every(field =>
+          stats[field] === undefined || Number.isFinite(stats[field])
+        )
+      if (
+        typeof player?.nickname !== 'string' ||
+        !player.nickname.trim() ||
+        !validStats(player.completions) ||
+        !player.splits ||
+        typeof player.splits !== 'object' ||
+        Array.isArray(player.splits) ||
+        splitCountDefinitions.slice(0, 7).some(({ key }) => !validStats(player.splits[key]))
+      ) {
+        throw new Error('Invalid global stats player data')
+      }
+    }
+    return payload
+  })
+}
+
+export function getGlobalStatsLeaderboards(players) {
+  if (!Array.isArray(players)) throw new Error('Invalid global stats players')
+  const cards = []
+  const splitPlayers = players.filter(player => typeof player?.nickname === 'string' && player.nickname.trim())
+  for (const [splitIndex, split] of splitCountDefinitions.entries()) {
+    const countTitle = split.key === 'finish'
+      ? 'Completions'
+      : split.key === 'credits' ? 'End Exits' : `${split.label} Enters`
+    const averageTitle = split.key === 'finish'
+      ? 'Completion Average'
+      : split.key === 'credits'
+        ? 'End Exit Average'
+        : split.key === 'end' ? 'End Enter Average' : `${split.label} Average`
+    const fastestTitle = split.key === 'finish'
+      ? 'Fastest Completion'
+      : split.key === 'credits'
+        ? 'Fastest End Exit'
+        : split.key === 'end' ? 'Fastest End Enter' : `Fastest ${split.label}`
+    const getStats = player => split.key === 'finish'
+      ? player.completions
+      : player.splits?.[split.key]
+    const countEntries = splitPlayers
+      .map(player => ({
+        nickname: player.nickname,
+        value: getStats(player)?.counter,
+        sampleSize: getStats(player)?.counter
+      }))
+      .filter(entry => Number.isFinite(entry.value) && entry.value > 0)
+      .sort((left, right) =>
+        right.value - left.value ||
+        left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+      )
+    const averageEntries = splitPlayers
+      .map(player => ({
+        nickname: player.nickname,
+        value: getStats(player)?.avg,
+        sampleSize: getStats(player)?.counter
+      }))
+      .filter(entry => Number.isFinite(entry.value) && entry.value > 0)
+      .sort((left, right) =>
+        left.value - right.value ||
+        left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+      )
+    const fastestEntries = splitPlayers
+      .map(player => ({
+        nickname: player.nickname,
+        value: getStats(player)?.fastest,
+        sampleSize: getStats(player)?.counter
+      }))
+      .filter(entry => Number.isFinite(entry.value) && entry.value > 0)
+      .sort((left, right) =>
+        left.value - right.value ||
+        left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+      )
+
+    if (splitIndex > 0) {
+      const previousKey = splitCountDefinitions[splitIndex - 1].key
+      const conversionEntries = splitPlayers
+        .map(player => {
+          const stats = getStats(player)
+          const previousCount = player.splits?.[previousKey]?.counter
+          return Number.isFinite(stats?.conversion) && Number.isFinite(previousCount) && previousCount > 0
+            ? {
+                nickname: player.nickname,
+                value: stats.conversion,
+                sampleSize: stats.counter,
+                baseSampleSize: previousCount
+              }
+            : null
+        })
+        .filter(Boolean)
+        .sort((left, right) =>
+          right.value - left.value ||
+          left.nickname.toLowerCase().localeCompare(right.nickname.toLowerCase())
+        )
+      cards.push({
+        key: `${split.key}-conversion`,
+        title: `${split.key === 'finish' ? 'Completion' : split.key === 'credits' ? 'End Exit' : split.key === 'end' ? 'End Enter' : split.label} Conversion`,
+        metric: 'conversion',
+        entries: conversionEntries
+      })
+    }
+
+    cards.push(
+      { key: `${split.key}-count`, title: countTitle, metric: 'count', entries: countEntries },
+      { key: `${split.key}-average`, title: averageTitle, metric: 'average', entries: averageEntries },
+      { key: `${split.key}-fastest`, title: fastestTitle, metric: 'fastest', entries: fastestEntries }
+    )
+  }
+  return cards
 }
 
 export async function fetchSharedSplitStats(nickname, day) {
@@ -609,7 +1153,7 @@ export function getPlayerDataByDay(data, day, nickname = '') {
 
     splits.forEach(split => {
       const time = run[split]
-      if (!time) return
+      if (!Number.isFinite(time) || time <= 0) return
 
       if (player === requestedPlayer) playersSplit[player][split].run.push(time)
       const stats = playersStats[player][split]

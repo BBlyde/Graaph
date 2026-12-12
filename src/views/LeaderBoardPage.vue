@@ -2,7 +2,7 @@
   <section class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
     <header class="mx-auto mb-6 flex max-w-3xl flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
       <div>
-        <h1 class="text-2xl font-bold text-white sm:text-3xl">{{ selectedBoard === 'aa' ? 'AA' : 'Thunderless' }} Leaderboard</h1>
+        <h1 class="text-2xl font-bold text-white sm:text-3xl">LEADERBOARD</h1>
       </div>
       <div class="flex justify-end">
         <div class="inline-flex border border-white/10 p-0.5" role="group" aria-label="Leaderboard board">

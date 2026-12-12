@@ -190,26 +190,6 @@ function showTooltip(event, cell) {
 
 <style scoped>
 .heatmap-scroll {
-  scrollbar-color: #52525b #18181b;
-  scrollbar-width: thin;
   scroll-behavior: smooth;
-}
-
-.heatmap-scroll::-webkit-scrollbar {
-  height: 10px;
-}
-
-.heatmap-scroll::-webkit-scrollbar-track {
-  background: #18181b;
-}
-
-.heatmap-scroll::-webkit-scrollbar-thumb {
-  background: #52525b;
-  border: 2px solid #18181b;
-  border-radius: 9999px;
-}
-
-.heatmap-scroll::-webkit-scrollbar-thumb:hover {
-  background: #71717a;
 }
 </style>

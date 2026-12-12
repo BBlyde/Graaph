@@ -4,23 +4,57 @@
         :style="{ left: `${props.x}px`, top: `${props.y}px`, transform: tooltipTransform }"
         role="tooltip"
     >
-        <div>
-            {{ props.splitName }}: <span class="text-[#27AE60]">{{ props.split.counter }}</span> runs ({{ formatRank(props.split.lbCounter) }})
-        </div>
-        <div v-if="!props.metric || props.metric === 'average'">
-            Average: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.avg) }}</span> ({{ formatRank(props.split.lbAvg) }})
-        </div>
-        <div v-if="!props.metric || props.metric === 'fastest'">
-            Fastest: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.fastest) }}</span> ({{ formatRank(props.split.lbFastest) }})
-        </div>
-        <div v-if="props.conversion">
-            Conversion: <span class="text-[#27AE60]">{{ formatConversion(props.conversion.rate) }}</span> ({{ formatRank(props.conversion.rank) }})
-        </div>
+        <template v-if="props.comparisonRows?.length">
+            <div>{{ props.splitName }}</div>
+            <div
+                v-for="player in props.comparisonRows"
+                :key="player.nickname"
+                class="mt-1 flex items-center gap-2"
+            >
+                <img
+                    :src="getRunnerHeadUrl(player.nickname)"
+                    :alt="`${player.nickname} runner head`"
+                    class="h-5 w-5 shrink-0 border border-white/10 object-cover"
+                />
+                <div>
+                    <div v-for="(line, index) in player.lines" :key="index">
+                        {{ line.label }}: <span class="text-[#27AE60]">{{ line.value }}</span><template v-if="line.rank !== undefined"> ({{ formatRank(line.rank) }})</template>
+                    </div>
+                </div>
+            </div>
+        </template>
+        <template v-else-if="props.rankOnly">
+            <div>{{ props.splitName }}</div>
+            <div v-if="props.metric === 'average'">
+                Average: <span class="text-[#27AE60]">{{ formatRank(props.split.lbAvg) }}</span>
+            </div>
+            <div v-else>
+                Fastest: <span class="text-[#27AE60]">{{ formatRank(props.split.lbFastest) }}</span>
+            </div>
+        </template>
+        <template v-else>
+            <div>
+                <template v-if="props.showCounter">
+                    {{ props.splitName }}: <span class="text-[#27AE60]">{{ props.split.counter }}</span> runs ({{ formatRank(props.split.lbCounter) }})
+                </template>
+                <template v-else>{{ props.splitName }}</template>
+            </div>
+            <div v-if="props.showTimings && (!props.metric || props.metric === 'average')">
+                Average: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.avg) }}</span> ({{ formatRank(props.split.lbAvg) }})
+            </div>
+            <div v-if="props.showTimings && (!props.metric || props.metric === 'fastest')">
+                Fastest: <span class="text-[#27AE60]">{{ formatMsToMinSec(props.split.fastest) }}</span> ({{ formatRank(props.split.lbFastest) }})
+            </div>
+            <div v-if="props.showConversion && props.conversion">
+                Conversion: <span class="text-[#27AE60]">{{ formatConversion(props.conversion.rate) }}</span> ({{ formatRank(props.conversion.rank) }})
+            </div>
+        </template>
     </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import { getRunnerHeadUrl } from '@/services/playerService.js'
 
 const props = defineProps({
     splitName: {
@@ -29,11 +63,31 @@ const props = defineProps({
     },
     split: {
         type: Object,
-        required: true
+        default: null
+    },
+    comparisonRows: {
+        type: Array,
+        default: () => []
     },
     metric: {
         type: String,
         default: ''
+    },
+    rankOnly: {
+        type: Boolean,
+        default: false
+    },
+    showCounter: {
+        type: Boolean,
+        default: true
+    },
+    showTimings: {
+        type: Boolean,
+        default: true
+    },
+    showConversion: {
+        type: Boolean,
+        default: true
     },
     conversion: {
         type: Object,

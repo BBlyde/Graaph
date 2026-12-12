@@ -2,8 +2,12 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomePage from '@/views/HomePage.vue'
 import PlayerHome from '@/views/PlayerHome.vue'
 import PlayerStats from '@/views/PlayerStats.vue'
+import PlayerRuns from '@/views/PlayerRuns.vue'
+import Completions from '@/views/Completions.vue'
 import VersusPage from '@/views/VersusPage.vue'
 import LeaderBoardPage from '@/views/LeaderBoardPage.vue'
+import AboutPage from '@/views/AboutPage.vue'
+import StatsPage from '@/views/StatsPage.vue'
 
 const routes = [
   {
@@ -23,6 +27,16 @@ const routes = [
     props: true
   },
   {
+    path: '/player/:id/runs',
+    name: 'PlayerRuns',
+    component: PlayerRuns
+  },
+  {
+    path: '/completions',
+    name: 'Completions',
+    component: Completions
+  },
+  {
     path: '/versus',
     name: 'Versus',
     component: VersusPage
@@ -36,6 +50,16 @@ const routes = [
     path: '/leaderboard',
     name: 'Leaderboard',
     component: LeaderBoardPage
+  },
+  {
+    path: '/stats',
+    name: 'Stats',
+    component: StatsPage
+  },
+  {
+    path: '/about',
+    name: 'About',
+    component: AboutPage
   }
 ]
 

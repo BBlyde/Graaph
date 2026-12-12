@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   fetchDataPacemanApi,
   fetchPlayerProgression,
+  fetchWorldRecordProgression,
   fetchPlayerRunHistory,
   getAllLeaderboardData,
   getPlayerCompletionStatsByDay,
@@ -245,6 +246,29 @@ test('progression keeps only strictly improving times in chronological order for
   assert.deepEqual(beta.map(record => record.time), [10800000, 7200000])
   assert.deepEqual(missing, [])
   assert.deepEqual(renamed.map(record => record.time), [12619000])
+})
+
+test('world record progression keeps only the best time across all runners per record date', async t => {
+  const csv = [
+    'Date,Runner,IGT,Link,Status',
+    '01 Jan 2025,Alpha,2:00:00,,Verified',
+    '01 Jan 2025,Beta,1:55:00,beta-link,Verified',
+    '02 Jan 2025,Gamma,2:01:00,,Verified',
+    '03 Jan 2025,Delta,1:50:00,,Verified',
+    '03 Jan 2025,Echo,1:49:00,echo-link,Verified',
+    '04 Jan 2025,Alpha,1:50:00,,Verified'
+  ].join('\n')
+  t.mock.method(globalThis, 'fetch', async input => {
+    assert.ok(String(input).includes('107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk'))
+    return new Response(csv)
+  })
+
+  const records = await fetchWorldRecordProgression()
+
+  assert.deepEqual(records.map(record => record.time), [6_900_000, 6_540_000])
+  assert.deepEqual(records.map(record => new Date(record.timestamp).getUTCDate()), [1, 3])
+  assert.deepEqual(records.map(record => record.runner), ['Beta', 'Echo'])
+  assert.equal(records[1].link, 'echo-link')
 })
 
 test('leaderboard data prefers sheet remaps and falls back to Paceman names', async t => {

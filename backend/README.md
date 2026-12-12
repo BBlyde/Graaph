@@ -26,6 +26,10 @@ The Player Page also loads Paceman data through this backend:
 - `/api/paceman/player-runs?nickname=<name>` serves a completed local history
   from SQLite after syncing recent runs; if no complete local history exists,
   it resolves the player and retrieves all history pages from Paceman.
+- `/api/completions?limit=100` serves completion runs from the indexed local
+  histories, newest first. Follow `nextCursor` with `beforeLastUpdated`,
+  `beforeUuid`, and `beforeId` to load subsequent pages. The endpoint is
+  available after the all-time history snapshot is ready.
 - `/api/paceman/players?names=<name1,name2>` resolves current nicknames via
   Paceman `getPlayerInfo` in batches of up to 20. Unmatched names are returned
   without a current nickname.
