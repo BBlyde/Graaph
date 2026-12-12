@@ -8,6 +8,7 @@ import { getMinecraftProfileNameByUuid } from './minecraftProfile.js'
 import { fetchPacemanWithRetry, pacemanRequestIntervalMs } from './pacemanRequest.js'
 import {
   collectRunnerCandidates,
+  parseLeaderboardSheetRunnerNames,
   parseRunnerIdentitySheetEntries,
   resolveRunnerIdentity
 } from './runnerIdentity.js'
@@ -19,6 +20,8 @@ const pacemanResponseCacheMaxEntries = 25
 const sharedPacemanCacheTtlMs = 4 * 60 * 1000
 const nameResolutionTtlMs = 24 * 60 * 60 * 1000
 const runnerIdentitySheetUrl = 'https://docs.google.com/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export?format=csv&gid=0'
+const leaderboardAaSheetUrl = 'https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/export?format=csv&gid=1706556435'
+const leaderboardThunderlessSheetUrl = 'https://docs.google.com/spreadsheets/d/1_15MiES6U5050GX_76Vk2Pio3Jb0QXwiPVfnGdMZ67A/export?format=csv&gid=0'
 const periodRefreshIntervals = new Map([
   [1, 5 * 60 * 1000],
   [7, 6 * 60 * 60 * 1000],
@@ -215,33 +218,10 @@ async function fetchPacemanPlayerNames(nicknames) {
   }))
 }
 
-async function fetchTotorewaRunnerNames() {
-  const username = process.env.TOTOREWA_API_USERNAME || process.env.VITE_API_USERNAME
-  const password = process.env.TOTOREWA_API_PASSWORD || process.env.VITE_API_PASSWORD
-  if (!username || !password) {
-    throw new Error('Totorewa API credentials are not configured')
-  }
-
-  const authorization = Buffer.from(`${username}:${password}`).toString('base64')
-  const response = await fetch(
-    'https://mcsrapi.totorewa.com/api/leaderboard/all?cat=aa&board=rsg',
-    {
-      headers: { Authorization: `Basic ${authorization}` },
-      signal: AbortSignal.timeout(30_000)
-    }
-  )
-  if (!response.ok) throw new Error(`Totorewa leaderboard API error (${response.status})`)
-  const payload = await response.json()
-  if (!Array.isArray(payload.runs)) throw new Error('Invalid Totorewa leaderboard response')
-
-  const names = new Set()
-  for (const run of payload.runs) {
-    if (!Array.isArray(run?.players) || run.players.some(player => typeof player !== 'string' || !player.trim())) {
-      throw new Error('Invalid Totorewa leaderboard runner list')
-    }
-    run.players.forEach(player => names.add(player.trim()))
-  }
-  return [...names]
+async function fetchLeaderboardSheetRunnerNames(url, thunderlessOnly = false) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+  if (!response.ok) throw new Error(`Leaderboard sheet error (${response.status})`)
+  return parseLeaderboardSheetRunnerNames(await response.text(), thunderlessOnly)
 }
 
 async function fetchRunnerIdentitySheet() {
@@ -272,7 +252,10 @@ async function resolvePacemanRunner(nickname) {
 
 async function refreshCandidateRoster() {
   const aaData = await fetchAllAAData(9999, 'background')
-  const totorewaNames = await fetchTotorewaRunnerNames()
+  const [aaLeaderboardNames, thunderlessNames] = await Promise.all([
+    fetchLeaderboardSheetRunnerNames(leaderboardAaSheetUrl),
+    fetchLeaderboardSheetRunnerNames(leaderboardThunderlessSheetUrl, true)
+  ])
   const sheetEntries = await fetchRunnerIdentitySheet()
   const sheetMappings = new Map(sheetEntries.map(({ nickname, uuid }) => [
     normalizeName(nickname),
@@ -281,7 +264,11 @@ async function refreshCandidateRoster() {
   for (const { nickname, uuid } of sheetEntries) {
     store.addAlias(nickname, uuid)
   }
-  const candidates = collectRunnerCandidates(aaData, totorewaNames, sheetEntries)
+  const candidates = collectRunnerCandidates(
+    aaData,
+    [...aaLeaderboardNames, ...thunderlessNames],
+    sheetEntries
+  )
   let unresolvedRunnerCount = 0
   const resolvedRunners = new Map()
 

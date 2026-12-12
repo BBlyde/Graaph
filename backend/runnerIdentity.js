@@ -87,7 +87,40 @@ export function parseRunnerIdentitySheet(csv) {
   ]))
 }
 
-export function collectRunnerCandidates(aaData, totorewaNames, sheetEntries = []) {
+export function parseLeaderboardSheetRunnerNames(csv, thunderlessOnly = false) {
+  const records = parseCsvRecords(csv)
+  const normalizeHeader = value => value.replace(/^\uFEFF/, '').trim().toLowerCase()
+  const headerIndex = records.findIndex(row => {
+    const headers = row.map(normalizeHeader)
+    return headers.includes('#') &&
+      headers.includes('runner') &&
+      headers.includes('igt') &&
+      (!thunderlessOnly || headers.includes('thunder?'))
+  })
+  if (headerIndex < 0) {
+    throw new Error('Invalid leaderboard sheet columns')
+  }
+
+  const headers = records[headerIndex].map(normalizeHeader)
+  const rankIndex = headers.indexOf('#')
+  const runnerIndex = headers.indexOf('runner')
+  const igtIndex = headers.indexOf('igt')
+  const thunderIndex = headers.indexOf('thunder?')
+  const names = []
+
+  for (const row of records.slice(headerIndex + 1)) {
+    const nickname = row[runnerIndex]?.trim()
+    if (!nickname) continue
+    if (thunderlessOnly && normalizeRunnerName(row[thunderIndex]) !== 'less') continue
+    if (!/^\d+$/.test(row[rankIndex]?.trim() ?? '') || !row[igtIndex]?.trim()) {
+      throw new Error(`Invalid leaderboard entry for runner "${nickname}"`)
+    }
+    names.push(nickname)
+  }
+  return names
+}
+
+export function collectRunnerCandidates(aaData, leaderboardNames, sheetEntries = []) {
   const candidates = new Map()
   const addCandidate = (nickname, source) => {
     if (typeof nickname !== 'string' || !nickname.trim()) return
@@ -101,7 +134,7 @@ export function collectRunnerCandidates(aaData, totorewaNames, sheetEntries = []
   }
 
   for (const run of aaData) addCandidate(run?.nickname, 'aa')
-  for (const nickname of totorewaNames) addCandidate(nickname, 'totorewa')
+  for (const nickname of leaderboardNames) addCandidate(nickname, 'leaderboard')
   for (const { nickname } of sheetEntries) addCandidate(nickname, 'sheet')
   return [...candidates.values()]
 }

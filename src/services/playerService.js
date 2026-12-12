@@ -1,4 +1,19 @@
 const progressionSheetUrl = 'https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/gviz/tq?tqx=out:csv&gid=735237004'
+const leaderboardAaSheetUrl = 'https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/export?format=csv&gid=1706556435'
+const leaderboardThunderlessSheetUrl = 'https://docs.google.com/spreadsheets/d/1_15MiES6U5050GX_76Vk2Pio3Jb0QXwiPVfnGdMZ67A/export?format=csv&gid=0'
+const cooperativeLeaderboardSpreadsheetId = '1aNVGPTba4CfV8jhVMTsOhmsg3ioi3y2Ov6syr2SWPYI'
+const cooperativeLeaderboardTabs = [
+  { value: 'duos', label: 'Duos', gid: 0, playerColumns: [3] },
+  { value: 'trios', label: 'Trios', gid: 1963643729, playerColumns: [3] },
+  { value: 'quads', label: 'Quads', gid: 149396550, playerColumns: [3] },
+  { value: '5-9', label: '5-9', gid: 657092107, playerColumns: [3] },
+  { value: '10+', label: '10+', gid: 980834734, playerColumns: [3, 4] }
+]
+export const leaderboardBoardOptions = [
+  { value: 'aa', label: 'Solo' },
+  { value: 'thunderless', label: 'Thunderless' },
+  ...cooperativeLeaderboardTabs.map(({ value, label }) => ({ value, label }))
+]
 const leaderboardRunnersSheetUrl = 'https://docs.google.com/spreadsheets/d/1b_ophpRolFOpeHrlG8xbiRieSYFTAGJcY9UrvE5Uxd4/export?format=csv&gid=0'
 const leaderboardPlayerNameBatchSize = 20
 const responseCacheEnabled = true
@@ -919,21 +934,6 @@ export async function sanitizeData(data, day) {
   return res
 }
 
-/* Get the leaderboard datas from totorewa's api */
-async function fetchLeaderboardSearchResults(nickname) {
-  const response = await fetch(`/secure-api/api/leaderboard/search?cat=aa&board=rsg&name=${encodeURIComponent(nickname)}`)
-  if (!response.ok) throw new Error(`Leaderboard API error (${response.status})`)
-  const data = await response.json()
-  if (!Array.isArray(data.results)) throw new Error('Invalid leaderboard API response')
-  for (const result of data.results) {
-    const players = result?.run?.players
-    if (!Array.isArray(players) || players.some(player => typeof player !== 'string')) {
-      throw new Error('Invalid leaderboard runner list')
-    }
-  }
-  return data.results
-}
-
 async function fetchLeaderboardRunnerMappings() {
   return getCachedRequest('leaderboard:runner-mappings:v4', async () => {
     const response = await fetch(leaderboardRunnersSheetUrl)
@@ -951,7 +951,6 @@ async function fetchLeaderboardRunnerMappings() {
     }
 
     const uuidByName = new Map()
-    const apiNamesByUuid = new Map()
     const currentNamesByUuid = new Map()
     for (const row of rows) {
       const apiName = row[0]?.trim()
@@ -967,11 +966,8 @@ async function fetchLeaderboardRunnerMappings() {
         uuidByName.set(currentName.toLowerCase(), normalizedUuid)
         currentNamesByUuid.set(normalizedUuid, currentName)
       }
-      const apiNames = apiNamesByUuid.get(normalizedUuid) ?? []
-      apiNames.push(apiName)
-      apiNamesByUuid.set(normalizedUuid, apiNames)
     }
-    return { uuidByName, apiNamesByUuid, currentNamesByUuid }
+    return { uuidByName, currentNamesByUuid }
   })
 }
 
@@ -1024,32 +1020,107 @@ async function fetchPacemanCurrentNames(nicknames) {
   ))
 }
 
-export async function getAllLeaderboardData(board = 'aa') {
-  if (!['aa', 'thunderless'].includes(board)) {
-    throw new Error('Invalid leaderboard board')
-  }
-  const apiBoard = board === 'aa' ? 'rsg' : board
-  const response = await fetch(`/secure-api/api/leaderboard/all?cat=aa&board=${encodeURIComponent(apiBoard)}`)
-  if (!response.ok) throw new Error(`Leaderboard API error (${response.status})`)
-  const data = await response.json()
-  if (!Array.isArray(data.runs)) throw new Error('Invalid leaderboard API response')
+async function fetchLeaderboardSheetRuns(board) {
+  const sheetUrl = board === 'aa'
+    ? leaderboardAaSheetUrl
+    : leaderboardThunderlessSheetUrl
+  const response = await fetch(sheetUrl)
+  if (!response.ok) throw new Error(`Leaderboard sheet error (${response.status})`)
 
-  const runs = data.runs.map(run => {
-    if (!Number.isFinite(run?.place) || run.place < 1) {
-      throw new Error('Invalid leaderboard place')
-    }
-    if (!Array.isArray(run.players) || run.players.some(player => typeof player !== 'string' || !player.trim())) {
-      throw new Error('Invalid leaderboard runner list')
-    }
-    if (typeof run.completionTime !== 'string' || !run.completionTime.trim()) {
-      throw new Error('Invalid leaderboard completion time')
-    }
-    return {
-      place: run.place,
-      players: run.players,
-      completionTime: run.completionTime
-    }
+  const rows = parseCsvRows(await response.text())
+  const normalizeHeader = value => value.replace(/^\uFEFF/, '').trim().toLowerCase()
+  const headerIndex = rows.findIndex(row => {
+    const headers = row.map(normalizeHeader)
+    return headers.includes('#') &&
+      headers.includes('runner') &&
+      headers.includes('igt') &&
+      headers.includes('date') &&
+      (board !== 'thunderless' || headers.includes('thunder?'))
   })
+  if (headerIndex < 0) throw new Error('Invalid leaderboard sheet columns')
+
+  const headers = rows[headerIndex].map(normalizeHeader)
+  const rankIndex = headers.indexOf('#')
+  const runnerIndex = headers.indexOf('runner')
+  const igtIndex = headers.indexOf('igt')
+  const dateIndex = headers.indexOf('date')
+  const thunderIndex = headers.indexOf('thunder?')
+  const runs = []
+  for (const row of rows.slice(headerIndex + 1)) {
+    const nickname = row[runnerIndex]?.trim()
+    if (!nickname) continue
+    if (board === 'thunderless' && row[thunderIndex]?.trim().toLowerCase() !== 'less') continue
+
+    const sourcePlace = Number(row[rankIndex])
+    const completionTime = row[igtIndex]?.trim()
+    const date = row[dateIndex]?.trim()
+    if (!Number.isInteger(sourcePlace) || sourcePlace < 1 || !completionTime || !date) {
+      throw new Error(`Invalid leaderboard entry for runner "${nickname}"`)
+    }
+    runs.push({ sourcePlace, nickname, completionTime, date })
+  }
+
+  runs.sort((a, b) => a.sourcePlace - b.sourcePlace)
+  return runs.map((run, index) => ({
+    place: board === 'thunderless' ? index + 1 : run.sourcePlace,
+    players: [run.nickname],
+    completionTime: run.completionTime,
+    date: run.date
+  }))
+}
+
+async function fetchCooperativeLeaderboardRuns(board) {
+  const tab = cooperativeLeaderboardTabs.find(candidate => candidate.value === board)
+  if (!tab) throw new Error('Invalid leaderboard board')
+
+  const sheetUrl = `https://docs.google.com/spreadsheets/d/${cooperativeLeaderboardSpreadsheetId}/gviz/tq?tqx=out:csv&gid=${tab.gid}`
+  const response = await fetch(sheetUrl)
+  if (!response.ok) throw new Error(`Cooperative leaderboard sheet error (${response.status})`)
+
+  const rows = parseCsvRows(await response.text())
+  const headers = rows.shift()?.map(value => value.trim().replace(/^\uFEFF/, '').toLowerCase())
+  if (headers?.[0] !== '#' || headers[1] !== 'rta' || headers[2] !== 'date' || headers[3] !== 'players') {
+    throw new Error('Invalid cooperative leaderboard sheet columns')
+  }
+
+  const runs = []
+  let currentRun = null
+  const finishCurrentRun = () => {
+    if (!currentRun) return
+    if (currentRun.players.length === 0) {
+      console.warn(`Skipping cooperative leaderboard entry #${currentRun.place} with no runners`)
+      return
+    }
+    runs.push(currentRun)
+  }
+
+  for (const row of rows) {
+    const rawPlace = row[0]?.trim()
+    if (rawPlace) {
+      finishCurrentRun()
+      const place = Number(rawPlace)
+      const completionTime = row[1]?.trim()
+      const date = row[2]?.trim()
+      if (!Number.isInteger(place) || place < 1 || !completionTime || !date) {
+        throw new Error('Invalid cooperative leaderboard entry')
+      }
+      currentRun = { place, completionTime, date, players: [] }
+    }
+
+    if (!currentRun) continue
+    for (const column of tab.playerColumns) {
+      const nickname = row[column]?.trim()
+      if (nickname) currentRun.players.push(nickname)
+    }
+  }
+  finishCurrentRun()
+  return runs
+}
+
+export async function getAllLeaderboardData(board = 'aa') {
+  const runs = ['aa', 'thunderless'].includes(board)
+    ? await fetchLeaderboardSheetRuns(board)
+    : await fetchCooperativeLeaderboardRuns(board)
 
   const nicknames = [...new Set(runs.flatMap(run => run.players))]
   const runnerMappings = await fetchLeaderboardRunnerMappings()
@@ -1072,39 +1143,16 @@ export async function getAllLeaderboardData(board = 'aa') {
 }
 
 export async function getDataLeaderboardByPlayer(nickname) {
-  const requestedPlayer = nickname.trim().toLowerCase()
-  const results = await fetchLeaderboardSearchResults(nickname)
-  let matchingResult = results.find(result =>
-    result.run.players.some(player => player.trim().toLowerCase() === requestedPlayer)
+  const requestedPlayers = await getMappedPlayerNames(nickname)
+  const runs = await fetchLeaderboardSheetRuns('aa')
+  const matchingResult = runs.find(run =>
+    run.players.some(player => requestedPlayers.has(player.trim().toLowerCase()))
   )
-  if (!matchingResult) {
-    const runnerMappings = await fetchLeaderboardRunnerMappings()
-    const requestedUuid = runnerMappings.uuidByName.get(requestedPlayer)
-    if (!requestedUuid) return null
-
-    const aliases = runnerMappings.apiNamesByUuid.get(requestedUuid) ?? []
-    const aliasResults = await Promise.all(
-      aliases
-        .filter(alias => alias.trim().toLowerCase() !== requestedPlayer)
-        .map(fetchLeaderboardSearchResults)
-    )
-    matchingResult = [...results, ...aliasResults.flat()].find(result =>
-      result.run.players.some(player => {
-        return runnerMappings.uuidByName.get(player.trim().toLowerCase()) === requestedUuid
-      })
-    )
-  }
   if (!matchingResult) return null
 
-  const run = matchingResult.run
-  const place = run?.place
-  if (place == null) throw new Error('Invalid leaderboard result')
-  if (typeof run.completionTime !== 'string' || !run.completionTime.trim()) {
-    throw new Error('Invalid leaderboard completion time')
-  }
   return {
-    place,
-    completionTime: run.completionTime
+    place: matchingResult.place,
+    completionTime: matchingResult.completionTime
   }
 }
 

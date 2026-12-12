@@ -271,17 +271,21 @@ test('world record progression keeps only the best time across all runners per r
   assert.equal(records[1].link, 'echo-link')
 })
 
-test('leaderboard data prefers sheet remaps and falls back to Paceman names', async t => {
+test('leaderboard sheet maps aliases and falls back to Paceman names', async t => {
   const requestedUrls = []
   t.mock.method(globalThis, 'fetch', async input => {
     const url = new URL(input, 'http://localhost')
-    requestedUrls.push(url.pathname)
-    if (url.pathname.endsWith('/leaderboard/all')) {
-      return new Response(JSON.stringify({
-        runs: [{ place: 1, players: ['Coosh', 'PacemanRunner', 'UnmappedRunner'], completionTime: '1:23' }]
-      }))
+    requestedUrls.push(url.href)
+    if (url.href.includes('gid=1706556435')) {
+      return new Response([
+        'Leaderboard,,,,,',
+        '#,Date,Runner,IGT,Status,Comment',
+        '1,29 May 2025,Coosh,2:21:33,Verified,',
+        '2,30 May 2025,PacemanRunner,2:22:00,Not submitted,',
+        '3,31 May 2025,UnmappedRunner,2:23:00,Rejected,'
+      ].join('\n'))
     }
-    if (url.hostname === 'docs.google.com') {
+    if (url.href.includes('1b_ophpRolFOpeHrlG8xbiRieSYFTX9-pfHsjb18TKoWACk')) {
       return new Response([
         'INPUT API TOTO,IGN TEMPORAIRE,uuid',
         'Coosh,Coosh02,11111111-2222-4333-8444-555555555555'
@@ -299,11 +303,105 @@ test('leaderboard data prefers sheet remaps and falls back to Paceman names', as
     throw new Error(`Unexpected request: ${url.pathname}`)
   })
 
-  const [result] = await getAllLeaderboardData()
+  const results = await getAllLeaderboardData()
 
-  assert.deepEqual(result.players, ['Coosh02', 'PacemanCurrentName', 'UnmappedRunner'])
-  assert.ok(requestedUrls.includes('/secure-api/api/leaderboard/all'))
-  assert.ok(requestedUrls.includes('/api/paceman/players'))
+  assert.deepEqual(results.map(result => result.players[0]), [
+    'Coosh02',
+    'PacemanCurrentName',
+    'UnmappedRunner'
+  ])
+  assert.equal(results[0].date, '29 May 2025')
+  assert.ok(requestedUrls.some(url => url.includes('gid=1706556435')))
+  assert.ok(!requestedUrls.some(url => url.includes('totorewa.com')))
+  assert.ok(requestedUrls.some(url => new URL(url).pathname === '/api/paceman/players'))
+})
+
+test('thunderless leaderboard filters to less and assigns its own rank order', async t => {
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input, 'http://localhost')
+    if (url.href.includes('1_15MiES6U5050GX_76Vk2Pio3Jb0QXwiPVfnGdMZ67A')) {
+      return new Response([
+        '#,Runner,IGT,Link,Thunder?,Date',
+        '1,RunnerOne,2:02:36,one,less,12 Jul 2025',
+        '2,RunnerTwo,2:03:00,two,ful,13 Jul 2025',
+        '3,RunnerThree,2:04:00,three,less,14 Jul 2025'
+      ].join('\n'))
+    }
+    if (url.hostname === 'docs.google.com' && url.href.includes('1b_ophp')) {
+      return new Response('INPUT API TOTO,IGN TEMPORAIRE,uuid')
+    }
+    if (url.pathname === '/api/paceman/players') {
+      return new Response(JSON.stringify({
+        players: [
+          { requestedName: 'RunnerOne', currentName: null },
+          { requestedName: 'RunnerThree', currentName: null }
+        ]
+      }))
+    }
+    throw new Error(`Unexpected request: ${url.href}`)
+  })
+
+  const runs = await getAllLeaderboardData('thunderless')
+
+  assert.deepEqual(runs.map(run => [run.place, run.players[0]]), [
+    [1, 'RunnerOne'],
+    [2, 'RunnerThree']
+  ])
+})
+
+test('co-op leaderboard sheets group runner rows and read both player columns for 10+', async t => {
+  const requestedUrls = []
+  const warnings = []
+  t.mock.method(console, 'warn', message => warnings.push(message))
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input, 'http://localhost')
+    requestedUrls.push(url.href)
+    if (url.pathname.includes('/gviz/tq')) {
+      if (url.searchParams.get('gid') === '149396550') {
+        return new Response([
+          '"#","RTA","Date","Players","",""',
+          '"1","3:09:16","29 Apr 2024","Blyde","unverifiable",""',
+          '"","","","AntoLne","",""',
+          '"","","","philicreep","",""',
+          '"","","","pixounouille","",""'
+        ].join('\n'))
+      }
+      if (url.searchParams.get('gid') === '980834734') {
+        return new Response([
+          '"#","RTA","Date","Players","",""',
+          '"1","2:23:29","11 Jun 2025","CooshW","QueenKac","",""',
+          '"","","","dbowzer","Snakezy","","Unverifiable"',
+          '"2","21:01:00","04/11/2021","","","",""'
+        ].join('\n'))
+      }
+    }
+    if (url.hostname === 'docs.google.com' && url.href.includes('1b_ophp')) {
+      return new Response('INPUT API TOTO,IGN TEMPORAIRE,uuid')
+    }
+    if (url.pathname === '/api/paceman/players') {
+      const names = url.searchParams.get('names').split(',')
+      return new Response(JSON.stringify({
+        players: names.map(requestedName => ({ requestedName, currentName: null }))
+      }))
+    }
+    throw new Error(`Unexpected request: ${url.href}`)
+  })
+
+  const quads = await getAllLeaderboardData('quads')
+  const tenPlus = await getAllLeaderboardData('10+')
+
+  assert.deepEqual(quads[0], {
+    place: 1,
+    players: ['Blyde', 'AntoLne', 'philicreep', 'pixounouille'],
+    completionTime: '3:09:16',
+    date: '29 Apr 2024'
+  })
+  assert.deepEqual(tenPlus[0].players, ['CooshW', 'QueenKac', 'dbowzer', 'Snakezy'])
+  assert.equal(tenPlus[0].date, '11 Jun 2025')
+  assert.equal(tenPlus.length, 1)
+  assert.deepEqual(warnings, ['Skipping cooperative leaderboard entry #2 with no runners'])
+  assert.ok(requestedUrls.some(url => url.includes('gid=149396550')))
+  assert.ok(requestedUrls.some(url => url.includes('gid=980834734')))
 })
 
 test('leaderboard name lookups are split into batches of 20', async t => {
@@ -311,17 +409,15 @@ test('leaderboard name lookups are split into batches of 20', async t => {
   const requestedBatches = []
   t.mock.method(globalThis, 'fetch', async input => {
     const url = new URL(input, 'http://localhost')
-    if (url.hostname === 'docs.google.com') {
+    if (url.hostname === 'docs.google.com' && url.href.includes('1b_ophp')) {
       return new Response('INPUT API TOTO,IGN TEMPORAIRE,uuid')
     }
-    if (url.pathname.endsWith('/leaderboard/all')) {
-      return new Response(JSON.stringify({
-        runs: nicknames.map((player, index) => ({
-          place: index + 1,
-          players: [player],
-          completionTime: '1:23'
-        }))
-      }))
+    if (url.href.includes('gid=1706556435')) {
+      return new Response([
+        'Leaderboard,,,,,',
+        '#,Date,Runner,IGT,Status,Comment',
+        ...nicknames.map((player, index) => `${index + 1},01 Jan 2025,${player},1:23,Verified,`)
+      ].join('\n'))
     }
     if (url.pathname === '/api/paceman/players') {
       const batch = url.searchParams.get('names').split(',')

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RankingStore } from '../backend/store.js'
@@ -11,7 +12,7 @@ test('ranking store persists runner identities, history rows, and snapshots', ()
   let store = new RankingStore(databasePath)
   try {
     store.addRunner({ uuid: 'UUID-ONE', nickname: 'RunnerOne', source: 'aa' })
-    store.addRunner({ uuid: 'UUID-TWO', nickname: 'RunnerTwo', source: 'totorewa' })
+    store.addRunner({ uuid: 'UUID-TWO', nickname: 'RunnerTwo', source: 'sheet' })
     store.addAlias('OldName', 'UUID-ONE')
     store.insertRuns('uuid-one', 'RunnerOne', [
       { id: 12, lastUpdated: 1_700_000_000_000, nether: 220_000 }
@@ -41,6 +42,34 @@ test('ranking store persists runner identities, history rows, and snapshots', ()
       { id: 'invalid', lastUpdated: 1_700_000_000_002 }
     ]), /Invalid AA run history row/)
     assert.equal(store.hasRun('uuid-one', 13), false)
+  } finally {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('ranking store migrates the legacy runner source column', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'graaph-rankings-migration-'))
+  const databasePath = join(directory, 'rankings.sqlite')
+  const legacyDatabase = new DatabaseSync(databasePath)
+  legacyDatabase.exec(`
+    CREATE TABLE runners (
+      uuid TEXT PRIMARY KEY,
+      nickname TEXT NOT NULL,
+      source_aa INTEGER NOT NULL DEFAULT 0,
+      source_totorewa INTEGER NOT NULL DEFAULT 0,
+      history_complete INTEGER NOT NULL DEFAULT 0,
+      backfill_cursor TEXT,
+      last_sync_at INTEGER
+    );
+    INSERT INTO runners (uuid, nickname, source_totorewa)
+    VALUES ('legacy-uuid', 'LegacyRunner', 1);
+  `)
+  legacyDatabase.close()
+
+  const store = new RankingStore(databasePath)
+  try {
+    assert.equal(store.getRunner('legacy-uuid').source_sheet, 1)
   } finally {
     store.close()
     rmSync(directory, { recursive: true, force: true })

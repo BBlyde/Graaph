@@ -13,7 +13,7 @@ export class RankingStore {
         uuid TEXT PRIMARY KEY,
         nickname TEXT NOT NULL,
         source_aa INTEGER NOT NULL DEFAULT 0,
-        source_totorewa INTEGER NOT NULL DEFAULT 0,
+        source_sheet INTEGER NOT NULL DEFAULT 0,
         history_complete INTEGER NOT NULL DEFAULT 0,
         backfill_cursor TEXT,
         last_sync_at INTEGER
@@ -41,6 +41,14 @@ export class RankingStore {
         payload TEXT NOT NULL
       );
     `)
+    const runnerColumns = new Set(
+      this.database.prepare('PRAGMA table_info(runners)').all().map(column => column.name)
+    )
+    if (runnerColumns.has('source_totorewa') && !runnerColumns.has('source_sheet')) {
+      this.database.exec('ALTER TABLE runners RENAME COLUMN source_totorewa TO source_sheet')
+    } else if (!runnerColumns.has('source_sheet')) {
+      this.database.exec('ALTER TABLE runners ADD COLUMN source_sheet INTEGER NOT NULL DEFAULT 0')
+    }
   }
 
   close() {
@@ -53,17 +61,17 @@ export class RankingStore {
     if (!normalizedUuid || !normalizedNickname) throw new Error('Invalid runner identity')
 
     this.database.prepare(`
-      INSERT INTO runners (uuid, nickname, source_aa, source_totorewa)
+      INSERT INTO runners (uuid, nickname, source_aa, source_sheet)
       VALUES (?, ?, ?, ?)
       ON CONFLICT(uuid) DO UPDATE SET
         nickname = excluded.nickname,
         source_aa = MAX(runners.source_aa, excluded.source_aa),
-        source_totorewa = MAX(runners.source_totorewa, excluded.source_totorewa)
+        source_sheet = MAX(runners.source_sheet, excluded.source_sheet)
     `).run(
       normalizedUuid,
       normalizedNickname,
       source === 'aa' ? 1 : 0,
-      source === 'totorewa' ? 1 : 0
+      source === 'sheet' || source === 'leaderboard' ? 1 : 0
     )
     this.addAlias(normalizedNickname, normalizedUuid)
   }
@@ -107,7 +115,7 @@ export class RankingStore {
 
   getRunners() {
     return this.database.prepare(`
-      SELECT uuid, nickname, source_aa, source_totorewa,
+      SELECT uuid, nickname, source_aa, source_sheet,
         history_complete, backfill_cursor, last_sync_at
       FROM runners
       ORDER BY uuid
@@ -116,7 +124,7 @@ export class RankingStore {
 
   getRunner(uuid) {
     return this.database.prepare(`
-      SELECT uuid, nickname, source_aa, source_totorewa,
+      SELECT uuid, nickname, source_aa, source_sheet,
         history_complete, backfill_cursor, last_sync_at
       FROM runners
       WHERE uuid = ?

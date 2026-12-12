@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   collectRunnerCandidates,
+  parseLeaderboardSheetRunnerNames,
   parseRunnerIdentitySheet,
   parseRunnerIdentitySheetEntries,
   resolveRunnerIdentity
@@ -17,6 +18,28 @@ test('runner identity sheet maps column A and B names to column C UUIDs', () => 
   assert.equal(mappings.get('runner, one'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
   assert.equal(mappings.get('currentone'), 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee')
   assert.equal(mappings.get('runner two'), '73fa5a48-f24f-49fd-86c7-4746c792d400')
+})
+
+test('leaderboard sheet parser reads the titled AA tab and all published rows', () => {
+  const names = parseLeaderboardSheetRunnerNames([
+    'Leaderboard,,,,,',
+    '#,Date,Runner,IGT,Status,Comment',
+    '1,29 May 2025,RunnerOne,2:05:48,Verified,',
+    '2,30 May 2025,RunnerTwo,2:06:00,Rejected,'
+  ].join('\n'))
+
+  assert.deepEqual(names, ['RunnerOne', 'RunnerTwo'])
+})
+
+test('thunderless roster includes only less entries', () => {
+  const names = parseLeaderboardSheetRunnerNames([
+    '#,Runner,IGT,Link,Thunder?,Date',
+    '1,RunnerOne,2:02:36,one,less,12 Jul 2025',
+    '2,RunnerTwo,2:03:00,two,ful,13 Jul 2025',
+    '3,RunnerThree,2:04:00,three,less,14 Jul 2025'
+  ].join('\n'), true)
+
+  assert.deepEqual(names, ['RunnerOne', 'RunnerThree'])
 })
 
 test('runner identity sheet entries preserve names for complete roster discovery', () => {
@@ -55,8 +78,8 @@ test('runner candidates merge all roster sources without case-insensitive duplic
 
   assert.equal(candidates.length, 4)
   assert.equal(candidates[0].nickname, 'RunnerOne')
-  assert.deepEqual([...candidates[0].sources], ['aa', 'totorewa'])
-  assert.deepEqual([...candidates[2].sources], ['totorewa'])
+  assert.deepEqual([...candidates[0].sources], ['aa', 'leaderboard', 'sheet'])
+  assert.deepEqual([...candidates[2].sources], ['leaderboard'])
   assert.deepEqual([...candidates[3].sources], ['sheet'])
 })
 

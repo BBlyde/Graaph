@@ -477,29 +477,19 @@ test('global completions load validated pages from the indexed backend histories
   assert.equal(secondPage.nextCursor, null)
 })
 
-test('player leaderboard lookup matches a current name to a remapped Totorewa alias', async t => {
+test('player leaderboard lookup matches a current name to a remapped sheet alias', async t => {
   const originalFetch = globalThis.fetch
   const uuid = '11111111-2222-4333-8444-555555555555'
   const requestedUrls = []
   globalThis.fetch = async input => {
     const url = String(input)
     requestedUrls.push(url)
-    if (url.startsWith('/secure-api/api/leaderboard/search')) {
-      const queriedName = new URL(url, 'http://localhost').searchParams.get('name')
-      if (queriedName === 'Fr4nkey') {
-        return new Response(JSON.stringify({ results: [] }), {
-          headers: { 'Content-Type': 'application/json' }
-        })
-      }
-      return new Response(JSON.stringify({
-        results: [{
-          run: {
-            players: ['Frankey32'],
-            place: 42,
-            completionTime: '12:34.567'
-          }
-        }]
-      }), { headers: { 'Content-Type': 'application/json' } })
+    if (url.includes('gid=1706556435')) {
+      return new Response([
+        'Leaderboard,,,,,',
+        '#,Date,Runner,IGT,Status,Comment',
+        '42,29 Nov 2026,Frankey32,3:30:19,Verified,run-link'
+      ].join('\n'))
     }
     if (url.startsWith('https://docs.google.com/spreadsheets/d/107ijqjELTQQ29KW4phUmtvYFTX9-pfHsjb18TKoWACk/')) {
       return new Response([
@@ -519,7 +509,7 @@ test('player leaderboard lookup matches a current name to a remapped Totorewa al
   const result = await getDataLeaderboardByPlayer('Fr4nkey')
   const progression = await fetchPlayerProgression('Fr4nkey')
 
-  assert.deepEqual(result, { place: 42, completionTime: '12:34.567' })
-  assert.ok(requestedUrls.some(url => url.includes('name=Frankey32')))
+  assert.deepEqual(result, { place: 42, completionTime: '3:30:19' })
+  assert.ok(requestedUrls.some(url => url.includes('gid=1706556435')))
   assert.deepEqual(progression.map(record => record.time), [12_619_000])
 })

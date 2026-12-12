@@ -16,8 +16,9 @@ npm run dev
 
 The Vite development server proxies `/api` to the service on
 `127.0.0.1:3001`. The first all-time refresh may take a while because it
-merges the Paceman and Totorewa AA/RSG runner lists, resolves identities using
-the runner mapping sheet, then paginates through each runner's AA history.
+merges Paceman's AA runner list with the public AA and Thunderless leaderboard
+sheets, resolves identities using the runner mapping sheet, then paginates
+through each runner's AA history.
 Check `http://127.0.0.1:3001/api/health` for job status and snapshot readiness.
 
 The Player Page also loads Paceman data through this backend:
@@ -61,11 +62,6 @@ for individual UUID lookups. Those names are cached for 24 hours, requests are
 throttled, and rate-limit responses are retried according to Mojang's
 `Retry-After` header when available.
 
-Configure Totorewa credentials with `TOTOREWA_API_USERNAME` and
-`TOTOREWA_API_PASSWORD`. For compatibility with the frontend's existing local
-configuration, the service also accepts `VITE_API_USERNAME` and
-`VITE_API_PASSWORD`. Do not commit credentials.
-
 Optional settings:
 
 - `BACKEND_HOST` (default `127.0.0.1`)
@@ -81,11 +77,13 @@ Optional settings:
   The backend uses these exports directly; it does not currently detect a
   provider-side row cap.
 - All-time rankings build a deduplicated name roster from the Paceman AA
-  `getAllData(days=9999)` export and Totorewa's classic AA/RSG leaderboard.
+  `getAllData(days=9999)` export and the public AA and Thunderless leaderboard
+  sheets. The AA leaderboard uses the worksheet at `gid=1706556435`; the
+  Thunderless leaderboard includes only rows marked `less`.
   Paceman's export currently returns 10,000 rows and is not paginated by this
-  backend. Names in the public runner sheet's columns A and B map to the UUID
-  in column C, preserving both API aliases and current runner names. Names
-  absent from the sheet fall back to Paceman
+  backend. Names in the public runner mapping sheet's columns A and B map to
+  the UUID in column C, preserving aliases and current runner names. Names
+  absent from that mapping fall back to Paceman
   `getPlayerInfo`. The selected UUIDs are used to fetch paginated histories
   with `getAAPlayerRuns`; empty histories do not prevent the refresh. The
   snapshot refreshes daily, while recently discovered runs are synced during
@@ -93,7 +91,7 @@ Optional settings:
 - Failed refreshes retry after at most 5 minutes. Existing snapshots remain
   available while a refresh is running or after a refresh fails.
 
-All-time coverage is limited to runners discoverable through those two sources;
+All-time coverage is limited to runners discoverable through those sources;
 it is not a guarantee of every historical AA runner.
 
 The `/api/player` response includes shared split checkpoint statistics,

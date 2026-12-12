@@ -11,8 +11,9 @@
                         Graaph
                     </h2>
                     <p class="mt-2 text-sm leading-6 text-zinc-400 [&>span]:block">
-                        <span>Graaph is designed to bring everything about AA in one place and to provide a simple/intuitive way to visualize various statistiques.</span>
-                        <span>I was tired of having to look at different resources every time I wanted to find something about our community so that's why I created this website.</span>
+                        <span>Everything about All Advancements in one place</span>
+                        <span>The goal is to avoid looking at multiple resources when searching something about AA</span>
+                        <span>Graaph is designed to provide a simple and an intuitive way to visualize various statistiques</span>
                     </p>
                 </section>
 
@@ -21,9 +22,9 @@
                         Data
                     </h2>
                     <p class="mt-2 text-sm leading-6 text-zinc-400 [&>span]:block">
-                        <span>Graaph is based on paceman's data but also on different google sheets the community made.</span> 
-                        <span>Be aware that I'm not the owner of these sources so some data might incorrect.</span>
-                        <span>If you want to be included to Graaph, you have to play with the official AA tracker or appear in those google sheets.</span>
+                        <span>Graaph is based on paceman's data but also on different google sheets the community made</span> 
+                        <span>Be aware that I'm not the owner of these sources so some data might be incorrect</span>
+                        <span>If you want to be included, you have to play with the AA tracker or appear in those sheets</span>
                     </p>
                 </section>
 
@@ -32,7 +33,7 @@
                         Feedback
                     </h2>
                     <p class="mt-2 text-sm leading-6 text-zinc-400 [&>span]:block">
-                        <span>Graaph may display some innacuracies so please if you notice something wrong let me know.</span>
+                        <span>Graaph may display some inaccuracies, if you notice something wrong, please let me know</span>
                         <span>Any new ideas or feedbacks are more than welcome so feel free to reach out on Discord : <span class="font-medium text-zinc-200">@blyde_</span></span>
                     </p>
                 </section>

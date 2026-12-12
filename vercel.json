@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://api.graaph.run/api/:path*"
+    },
+    {
+      "source": "/minecraft-api/:path*",
+      "destination": "https://api.minecraftservices.com/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

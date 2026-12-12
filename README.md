@@ -1,10 +1,8 @@
 # ROADMAP
 P0
-leaderboard coop?
 
 P1
 responsive
-ovh graaph.run
 google seo
 
 P2
