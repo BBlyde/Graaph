@@ -7,14 +7,23 @@
 
             <nav aria-label="Main navigation" class="flex items-center gap-1 sm:gap-2">
                 <router-link to="/stats" class="nav-link">STATS</router-link>
-                <router-link to="/player" class="nav-link">PLAYER</router-link>
-                <router-link to="/versus" class="nav-link">VERSUS</router-link>
+                <router-link to="/player" class="nav-link" :class="{ 'active-link': isPlayerPage }">PLAYER</router-link>
+                <router-link to="/versus" class="nav-link" :class="{ 'active-link': isVersusPage }">VERSUS</router-link>
                 <router-link to="/leaderboard" class="nav-link">LEADERBOARD</router-link>
                 <router-link to="/about" class="nav-link">ABOUT</router-link>
             </nav>
         </div>
     </header>
 </template>
+
+<script setup>
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
+const route = useRoute()
+const isPlayerPage = computed(() => route.path === '/player' || route.path.startsWith('/player/'))
+const isVersusPage = computed(() => route.path === '/versus' || route.path.startsWith('/versus/'))
+</script>
 
 <style scoped>
 .nav-link {

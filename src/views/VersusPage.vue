@@ -7,7 +7,7 @@
             </h1>
             <form class="mt-20 w-full space-y-3" @submit.prevent="comparePlayers">
                 <p class="text-left text-sm text-zinc-400 sm:text-base">
-                    Enter two runner names to compare their statistics
+                    Enter two mc runner names to compare their statistics
                 </p>
                 <div class="relative">
                     <div class="flex border border-white/15 bg-[#151517] p-1.5 transition-colors focus-within:border-primarry">
@@ -28,7 +28,7 @@
                                 v-model="playerOne"
                                 @focus="activePlayerInput = 1"
                                 @input="selectedPlayerOne = ''"
-                                autocomplete="off"
+                                autocomplete="new-password"
                                 class="h-12 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-zinc-600"
                                 placeholder="username 1"
                                 type="text"
@@ -79,7 +79,7 @@
                                 v-model="playerTwo"
                                 @focus="activePlayerInput = 2"
                                 @input="selectedPlayerTwo = ''"
-                                autocomplete="off"
+                                autocomplete="new-password"
                                 class="h-12 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-zinc-600"
                                 placeholder="username 2"
                                 type="text"

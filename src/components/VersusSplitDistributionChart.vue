@@ -23,7 +23,7 @@
             </div>
         </div>
         <p v-if="hasDistribution" class="mt-2 text-center text-xs text-zinc-500">
-            Fastest to slowest; middle box: 50% of runs; white line: median.
+            Fastest to slowest; middle box : 50% of runs; white/green line : median
         </p>
     </div>
 </template>
@@ -82,6 +82,7 @@ const rows = computed(() => {
             ...split,
             color: getSplitColor(split.key),
             nickname,
+            playerIndex,
             count: sorted.length,
             min: sorted[0],
             q1: quantile(sorted, 0.25),
@@ -153,7 +154,7 @@ const chartData = computed(() => {
             {
                 label: 'Median',
                 data: pick(row => [row.median - medianHalfWidth.value, row.median + medianHalfWidth.value]),
-                backgroundColor: '#ffffff',
+                backgroundColor: rows.value.map(row => row.playerIndex === 1 ? '#27AE60' : '#ffffff'),
                 barThickness: 22,
                 grouped: false,
                 order: 0

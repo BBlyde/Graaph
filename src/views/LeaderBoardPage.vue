@@ -90,25 +90,36 @@
                 class="relative -mx-2 -my-3 w-full"
                 :title="hasRunnerTooltip ? `${result.date}\n${result.players.join(', ')}` : undefined"
               >
-                <router-link
-                  v-if="playerStatsRoute(result)"
-                  :to="playerStatsRoute(result)"
+                <div
                   class="flex min-h-14 w-full flex-nowrap items-center gap-x-3 overflow-hidden px-2 py-3"
                   data-visible-runner-list
-                  tabindex="-1"
-                  aria-hidden="true"
                 >
                   <span
                     v-for="player in visibleRunners(result)"
                     :key="player"
                     class="inline-flex flex-none items-center gap-2 whitespace-nowrap"
                   >
-                    <img
-                      :src="getRunnerHeadUrl(player)"
-                      :alt="`${player} runner head`"
-                      class="h-8 w-8 shrink-0 border border-white/10 object-cover"
-                    />
-                    <span class="font-medium text-white">{{ player }}</span>
+                    <router-link
+                      v-if="runnerStatsRoute(player)"
+                      :to="runnerStatsRoute(player)"
+                      class="inline-flex items-center gap-2"
+                      :aria-label="`Open stats for ${player}`"
+                    >
+                      <img
+                        :src="getRunnerHeadUrl(player)"
+                        :alt="`${player} runner head`"
+                        class="h-8 w-8 shrink-0 border border-white/10 object-cover"
+                      />
+                      <span class="font-medium text-white">{{ player }}</span>
+                    </router-link>
+                    <template v-else>
+                      <img
+                        :src="getRunnerHeadUrl(player)"
+                        :alt="`${player} runner head`"
+                        class="h-8 w-8 shrink-0 border border-white/10 object-cover"
+                      />
+                      <span class="font-medium text-white">{{ player }}</span>
+                    </template>
                   </span>
                   <span
                     v-if="hasHiddenRunners(result)"
@@ -116,24 +127,7 @@
                   >
                     +{{ hiddenRunnerCount(result) }}
                   </span>
-                </router-link>
-                <span v-else class="flex w-full flex-nowrap items-center gap-x-3 overflow-hidden px-2 py-3" data-visible-runner-list>
-                  <span
-                    v-for="player in visibleRunners(result)"
-                    :key="player"
-                    class="inline-flex flex-none items-center gap-2 whitespace-nowrap"
-                  >
-                    <img
-                      :src="getRunnerHeadUrl(player)"
-                      :alt="`${player} runner head`"
-                      class="h-8 w-8 shrink-0 border border-white/10 object-cover"
-                    />
-                    <span class="font-medium text-white">{{ player }}</span>
-                  </span>
-                  <span v-if="hasHiddenRunners(result)" class="inline-flex flex-none items-center text-zinc-400">
-                    +{{ hiddenRunnerCount(result) }}
-                  </span>
-                </span>
+                </div>
                 <div
                   v-if="hasRunnerTooltip"
                   :style="tooltipPosition"
@@ -340,6 +334,10 @@ function measureVisibleRunnerCounts() {
 
 function playerStatsRoute(result) {
   const player = result.players[0]
+  return runnerStatsRoute(player)
+}
+
+function runnerStatsRoute(player) {
   return player ? { name: 'PlayerStats', params: { id: player } } : null
 }
 

@@ -7,7 +7,7 @@
             </h1>
             <form class="mt-20 w-full" @submit.prevent="goToPlayer">
                 <p class="mb-2 text-left text-sm text-zinc-400 sm:text-base">
-                    Enter a runner name to explore their statistics
+                    Enter a mc runner name to explore their statistics
                 </p>
                 <label for="player-username" class="sr-only">Minecraft username</label>
                 <div class="flex border border-white/15 bg-[#151517] p-1.5 transition-colors focus-within:border-primarry">
@@ -19,7 +19,7 @@
                         <input
                             id="player-username"
                             v-model="playerId"
-                            autocomplete="off"
+                            autocomplete="new-password"
                             class="h-12 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-zinc-600"
                             placeholder="username"
                             type="text"

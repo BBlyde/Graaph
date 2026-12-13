@@ -237,7 +237,7 @@ const chartOptions = computed(() => ({
             display: false
         },
         datalabels: {
-            color: '#fff',
+            color: context => props.comparisonData && context.datasetIndex === 1 ? '#27AE60' : '#fff',
             clip: false,
             anchor: 'center',
             align: 'center',
