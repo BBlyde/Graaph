@@ -2,7 +2,7 @@
   <section class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
     <div class="space-y-6">
       <div class="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <PlayerDetails :advancedData="advancedData" />
+        <PlayerDetails :advancedData="advancedData" :backTo="backTo" :backLabel="backLabel" />
         <div v-if="!loading && !error" class="flex items-center gap-3">
           <div class="relative">
             <select id="stats-period" v-model="selectedDays"
@@ -156,6 +156,13 @@ import PlayerProgressionChart from '@/components/PlayerProgressionChart.vue'
 import BoxPlotChartSplitDistribution from '@/components/BoxPlotChartSplitDistribution.vue'
 import { fetchPlayerProgression } from '@/services/playerService.js'
 const route = useRoute()
+const previousPath = window.history.state?.back
+const backTo = previousPath === '/leaderboard'
+  ? { name: 'Leaderboard' }
+  : { name: 'PlayerHome' }
+const backLabel = previousPath === '/leaderboard'
+  ? 'Back to leaderboard'
+  : 'Back to player search'
 const playerSplits = ['nether', 'bastion', 'fortress', 'stronghold', 'end', 'elytra', 'credits']
 
 function getSegmentAverages(segmentStats) {
