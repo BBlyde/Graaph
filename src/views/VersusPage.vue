@@ -5,14 +5,14 @@
             <h1 class="text-center text-3xl font-semibold tracking-tight text-white sm:text-4xl">
                 VERSUS
             </h1>
-            <form class="mt-20 w-full space-y-3" @submit.prevent="comparePlayers">
+            <form role="search" autocomplete="off" class="mt-20 w-full space-y-3" @submit.prevent="comparePlayers">
                 <p class="text-left text-sm text-zinc-400 sm:text-base">
                     Enter two mc runner names to compare their statistics
                 </p>
                 <div class="relative">
                     <div class="flex border border-white/15 bg-[#151517] p-1.5 transition-colors focus-within:border-primarry">
                         <div class="flex min-w-0 flex-1 items-center gap-3 pl-3 sm:pl-4">
-                            <label for="versus-player-one" class="sr-only">First Minecraft username</label>
+                            <label for="versus-player-one-search" class="sr-only">First Minecraft username</label>
                             <img
                                 v-if="playerOne && selectedPlayerOne === playerOne"
                                 :src="getRunnerHeadUrl(playerOne)"
@@ -24,14 +24,14 @@
                                 <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
                             </svg>
                             <input
-                                id="versus-player-one"
+                                id="versus-player-one-search"
                                 v-model="playerOne"
                                 @focus="activePlayerInput = 1"
                                 @input="selectedPlayerOne = ''"
-                                autocomplete="new-password"
+                                autocomplete="off"
                                 class="h-12 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-zinc-600"
                                 placeholder="username 1"
-                                type="text"
+                                type="search"
                             />
                         </div>
                     </div>
@@ -63,7 +63,7 @@
                 <div class="relative">
                     <div class="flex border border-white/15 bg-[#151517] p-1.5 transition-colors focus-within:border-primarry">
                         <div class="flex min-w-0 flex-1 items-center gap-3 pl-3 sm:pl-4">
-                            <label for="versus-player-two" class="sr-only">Second Minecraft username</label>
+                            <label for="versus-player-two-search" class="sr-only">Second Minecraft username</label>
                             <img
                                 v-if="playerTwo && selectedPlayerTwo === playerTwo"
                                 :src="getRunnerHeadUrl(playerTwo)"
@@ -75,14 +75,14 @@
                                 <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
                             </svg>
                             <input
-                                id="versus-player-two"
+                                id="versus-player-two-search"
                                 v-model="playerTwo"
                                 @focus="activePlayerInput = 2"
                                 @input="selectedPlayerTwo = ''"
-                                autocomplete="new-password"
+                                autocomplete="off"
                                 class="h-12 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-zinc-600"
                                 placeholder="username 2"
-                                type="text"
+                                type="search"
                             />
                         </div>
                     </div>
