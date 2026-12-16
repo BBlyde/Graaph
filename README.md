@@ -44,9 +44,23 @@ For backend data sources, refresh behavior, configuration, and production deploy
 | --- | --- |
 | `npm run dev` | Start the Vite development server. |
 | `npm run backend` | Start the API and ranking service. |
-| `npm run build` | Build the frontend for production. |
+| `npm run build` | Build the frontend for production and prerender public rankings and completions from the live Graaph API. |
 | `npm run preview` | Preview the production frontend build locally. |
 | `npm test` | Run the Node.js test suite. |
+
+The production build needs network access to the public Graaph API and
+community leaderboard sheets to include current completion, leaderboard, and
+statistics entries in the prerendered pages. It also prerenders profiles for
+eligible players in the top ten solo leaderboard and adds them to the sitemap.
+These HTML snapshots refresh on each build.
+
+## Scheduled SEO refresh
+
+The `Refresh SEO snapshots` GitHub Actions workflow triggers a production
+Vercel deployment daily at 06:17 UTC, and can also be started manually.
+Configure a Vercel Deploy Hook for the production branch, then save its URL as
+the `VERCEL_DEPLOY_HOOK_URL` repository secret in GitHub Actions. Keep the hook
+URL private; it can trigger deployments.
 
 ## Data notes
 

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "backend": "node backend/server.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/prerender.js",
+    "prerender": "node scripts/prerender.js",
     "preview": "vite preview",
     "test": "node --test"
   },
