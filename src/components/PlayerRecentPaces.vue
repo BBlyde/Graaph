@@ -4,21 +4,35 @@
       <li
         v-for="(run, index) in visibleRuns"
         :key="`${run.insertTime}-${index}`"
-        class="group relative flex flex-col tabular-nums outline-none"
-        tabindex="0"
-        :aria-label="`${formatRelativeTime(run.insertTime)}, ${formatExactDate(run.insertTime)}`"
+        class="relative flex flex-col tabular-nums outline-none"
       >
-        <span>{{ formatRelativeTime(run.insertTime) }} :</span>
+        <span class="inline-flex items-center gap-2">
+          <span
+            v-if="run.twitch"
+            role="img"
+            aria-label="Lived"
+            tabindex="0"
+            class="inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+            @mouseenter="showRunDateTooltip(run.insertTime, $event, 'Lived')"
+            @mouseleave="hideRunDateTooltip"
+            @focus="showRunDateTooltip(run.insertTime, $event, 'Lived')"
+            @blur="hideRunDateTooltip"
+          />
+          <span
+            :aria-label="`${formatRelativeRunDate(run.insertTime)}, ${formatRunTooltipDate(run.insertTime)}`"
+            tabindex="0"
+            @mouseenter="showRunDateTooltip(run.insertTime, $event)"
+            @mouseleave="hideRunDateTooltip"
+            @focus="showRunDateTooltip(run.insertTime, $event)"
+            @blur="hideRunDateTooltip"
+          >
+            {{ formatRelativeRunDate(run.insertTime) }} :
+          </span>
+        </span>
         <span v-if="run.lastSplit">
           <span class="text-primarry">{{ formatTime(run.lastSplit.time) }}</span>
           &nbsp;
           <span :style="{ color: run.lastSplit.color }">{{ run.lastSplit.label }}</span>
-        </span>
-        <span
-          class="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 border border-white/15 bg-[#101011] px-3 py-2 text-xs text-zinc-200 shadow-lg group-hover:visible group-focus:visible"
-          role="tooltip"
-        >
-          {{ formatTooltipDate(run.insertTime) }}
         </span>
       </li>
     </ul>
@@ -32,7 +46,14 @@
         :key="`${run.insertTime}-${index}`"
         class="group relative flex flex-col tabular-nums outline-none"
       >
-        <span>{{ formatRelativeTime(run.insertTime) }} :</span>
+        <span class="inline-flex items-center gap-2">
+          <span
+            v-if="run.twitch"
+            aria-hidden="true"
+            class="inline-block h-2 w-2 shrink-0 bg-primarry"
+          />
+          <span>{{ formatRelativeRunDate(run.insertTime) }} :</span>
+        </span>
         <span v-if="run.lastSplit">
           <span class="text-primarry">{{ formatTime(run.lastSplit.time) }}</span>
           &nbsp;
@@ -40,11 +61,28 @@
         </span>
       </li>
     </ul>
+    <Teleport to="body">
+      <span
+        v-if="activeRunDateTooltip"
+        ref="runDateTooltipElement"
+        :style="{ left: `${activeRunDateTooltip.left}px`, top: `${activeRunDateTooltip.top}px` }"
+        :class="{ invisible: !activeRunDateTooltip.positioned }"
+        class="pointer-events-none fixed z-[100] border border-white/15 bg-[#101011] px-3 py-2 font-primary text-xs text-zinc-200 shadow-lg"
+        role="tooltip"
+      >
+        {{ activeRunDateTooltip.text }}
+      </span>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  formatRelativeRunDate,
+  formatRunTooltipDate,
+  useRunDateTooltip
+} from '@/composables/useRunDateTooltip.js'
 import { getSplitColor } from '@/utils/splitColors.js'
 
 const props = defineProps({
@@ -57,6 +95,12 @@ const props = defineProps({
 const containerRef = ref(null)
 const measureListRef = ref(null)
 const visibleCount = ref(0)
+const {
+  activeRunDateTooltip,
+  runDateTooltipElement,
+  showRunDateTooltip,
+  hideRunDateTooltip
+} = useRunDateTooltip()
 const visibleRuns = computed(() => displayRuns.value.slice(0, visibleCount.value))
 let resizeObserver
 
@@ -107,7 +151,9 @@ onMounted(() => {
   updateVisibleCount()
 })
 
-onBeforeUnmount(() => resizeObserver?.disconnect())
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+})
 
 watch(displayRuns, () => nextTick(updateVisibleCount), { flush: 'post' })
 
@@ -120,30 +166,4 @@ function formatTime(milliseconds) {
   return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
-function formatRelativeTime(value) {
-  const minutesAgo = Math.floor((Date.now() - Date.parse(value)) / 60_000)
-  if (minutesAgo < 60) return `${Math.max(1, minutesAgo)}m ago`
-  if (minutesAgo < 24 * 60) return `${Math.floor(minutesAgo / 60)}h ago`
-
-  const daysAgo = Math.floor(minutesAgo / (24 * 60))
-  return `${daysAgo} day${daysAgo === 1 ? '' : 's'} ago`
-}
-
-function formatExactDate(value) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).format(new Date(value))
-}
-
-function formatTooltipDate(value) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).format(new Date(value))
-}
 </script>

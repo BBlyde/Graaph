@@ -731,16 +731,16 @@ export function getGlobalStatsLeaderboards(players) {
   for (const [splitIndex, split] of splitCountDefinitions.entries()) {
     const countTitle = split.key === 'finish'
       ? 'Completions'
-      : split.key === 'credits' ? 'End Exits' : `${split.label} Enters`
+      : split.key === 'credits' ? 'Credits' : `${split.label} Enters`
     const averageTitle = split.key === 'finish'
       ? 'Completion Average'
       : split.key === 'credits'
-        ? 'End Exit Average'
+        ? 'Credits Average'
         : split.key === 'end' ? 'End Enter Average' : `${split.label} Average`
     const fastestTitle = split.key === 'finish'
       ? 'Fastest Completion'
       : split.key === 'credits'
-        ? 'Fastest End Exit'
+        ? 'Fastest Credits'
         : split.key === 'end' ? 'Fastest End Enter' : `Fastest ${split.label}`
     const getStats = player => split.key === 'finish'
       ? player.completions
@@ -801,7 +801,7 @@ export function getGlobalStatsLeaderboards(players) {
         )
       cards.push({
         key: `${split.key}-conversion`,
-        title: `${split.key === 'finish' ? 'Completion' : split.key === 'credits' ? 'End Exit' : split.key === 'end' ? 'End Enter' : split.label} Conversion`,
+        title: `${split.key === 'finish' ? 'Completion' : split.key === 'credits' ? 'Credits' : split.key === 'end' ? 'End Enter' : split.label} Conversion`,
         metric: 'conversion',
         entries: conversionEntries
       })

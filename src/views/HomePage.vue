@@ -24,7 +24,7 @@
                         :to="{ name: 'Completions' }"
                         class="shrink-0 border border-white/15 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-primarry hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
                     >
-                        ALL RUNS
+                        ALL COMPLETIONS
                     </router-link>
                 </div>
 
@@ -75,8 +75,8 @@
                 class="h-full min-w-0 border border-white/10 bg-[#151517] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4"
                 aria-labelledby="daily-split-counts-title"
             >
-                <div class="mb-4 flex flex-col gap-3 border-b border-white/10 pb-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h2 id="daily-split-counts-title" class="text-sm font-semibold text-zinc-100">
+                <div class="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <h2 id="daily-split-counts-title" class="whitespace-nowrap text-xs font-semibold text-zinc-100 sm:text-sm">
                         GLOBAL SPLIT COUNTERS
                     </h2>
                     <div class="flex items-center gap-3">
@@ -84,7 +84,7 @@
                             <select
                                 id="home-split-period"
                                 v-model="selectedSplitDays"
-                                class="h-9 appearance-none border border-white/15 bg-[#151517] px-2.5 pr-8 text-xs text-white outline-none transition hover:border-primarry focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
+                                class="h-8 appearance-none border border-white/15 bg-[#151517] px-2 pr-6 text-[11px] text-white outline-none transition hover:border-primarry focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry sm:h-9 sm:px-2.5 sm:pr-8 sm:text-xs"
                                 @change="loadSplitPeriod(selectedSplitDays)"
                             >
                                 <option :value="1">24 Hours</option>
@@ -460,8 +460,7 @@ function formatCompletionDate(value) {
     return new Intl.DateTimeFormat('en-GB', {
         day: '2-digit',
         month: 'long',
-        year: 'numeric',
-        timeZone: 'UTC'
+        year: 'numeric'
     }).format(new Date(value))
 }
 </script>

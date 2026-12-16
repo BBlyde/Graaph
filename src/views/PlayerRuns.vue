@@ -23,17 +23,20 @@
           <div
             ref="tableContainer"
             class="max-h-[70vh] overflow-auto border border-white/10 bg-[#151517]"
+            role="region"
+            aria-label="Player run history table. Scroll horizontally to see all split times."
+            tabindex="0"
             @scroll.passive="handleTableScroll"
           >
-            <table class="w-full min-w-[900px] border-collapse text-left text-sm">
+            <table class="w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
               <thead class="sticky top-0 z-10 bg-[#1b1b1d] text-xs uppercase tracking-wide text-zinc-400">
                 <tr>
-                  <th scope="col" class="border-b border-white/10 px-4 py-3 font-medium">Date</th>
+                  <th scope="col" class="sticky left-0 z-20 border-b border-white/10 bg-[#1b1b1d] px-4 py-3 font-medium">Date</th>
                   <th
                     v-for="split in splitColumns"
                     :key="split.key"
                     scope="col"
-                    class="border-b border-white/10 px-4 py-3 text-center font-medium"
+                    class="border-b border-white/10 px-4 py-3 font-medium"
                   >
                     {{ split.label }}
                   </th>
@@ -45,13 +48,40 @@
                   :key="run.id ?? `${run.insertTime}-${index}`"
                   class="transition-colors hover:bg-white/[0.03]"
                 >
-                  <td class="whitespace-nowrap px-4 py-3 text-zinc-300">
-                    <time :datetime="run.insertTime">{{ formatExactDate(run.insertTime) }}</time>
+                  <td class="sticky left-0 z-[1] whitespace-nowrap bg-[#151517] px-4 py-2.5 text-zinc-300">
+                    <span class="inline-flex items-center gap-2">
+                      <span
+                        v-if="run.twitch"
+                        role="img"
+                        aria-label="Lived"
+                        tabindex="0"
+                        class="group relative inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+                      >
+                        <span
+                          role="tooltip"
+                          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        >
+                          Lived
+                        </span>
+                      </span>
+                      <time
+                        :datetime="run.insertTime"
+                        :aria-label="`${formatRelativeRunDate(run.insertTime)}, ${formatRunTooltipDate(run.insertTime)}`"
+                        class="group relative outline-none"
+                        tabindex="0"
+                        @mouseenter="showRunDateTooltip(run.insertTime, $event)"
+                        @mouseleave="hideRunDateTooltip"
+                        @focus="showRunDateTooltip(run.insertTime, $event)"
+                        @blur="hideRunDateTooltip"
+                      >
+                        {{ formatRelativeRunDate(run.insertTime) }}
+                      </time>
+                    </span>
                   </td>
                   <td
                     v-for="split in splitColumns"
                     :key="split.key"
-                    class="whitespace-nowrap px-4 py-3 text-center font-mono tabular-nums text-zinc-300"
+                    class="whitespace-nowrap px-4 py-2.5 font-mono tabular-nums text-zinc-300"
                   >
                     {{ formatSplitTime(run[split.key]) }}
                   </td>
@@ -59,7 +89,6 @@
               </tbody>
             </table>
           </div>
-
           <div class="flex justify-end">
             <span class="text-sm text-zinc-400" aria-live="polite">
               {{ visibleRuns.length }} of {{ runs.length }} runs
@@ -68,6 +97,18 @@
         </template>
       </template>
     </div>
+    <Teleport to="body">
+      <span
+        v-if="activeRunDateTooltip"
+        ref="runDateTooltipElement"
+        :style="{ left: `${activeRunDateTooltip.left}px`, top: `${activeRunDateTooltip.top}px` }"
+        :class="{ invisible: !activeRunDateTooltip.positioned }"
+        class="pointer-events-none fixed z-[100] border border-white/15 bg-[#101011] px-3 py-2 font-primary text-xs text-zinc-200 shadow-lg"
+        role="tooltip"
+      >
+        {{ activeRunDateTooltip.text }}
+      </span>
+    </Teleport>
   </section>
 </template>
 
@@ -75,6 +116,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PlayerDetails from '@/components/PlayerDetails.vue'
+import {
+  formatRelativeRunDate,
+  formatRunTooltipDate,
+  useRunDateTooltip
+} from '@/composables/useRunDateTooltip.js'
 import {
   fetchPlayerRunHistory,
   getDataLeaderboardByPlayer,
@@ -90,6 +136,13 @@ const visibleCount = ref(pageSize)
 const loading = ref(true)
 const error = ref('')
 const tableContainer = ref(null)
+const {
+  activeRunDateTooltip,
+  runDateTooltipElement,
+  showRunDateTooltip,
+  hideRunDateTooltip,
+  updateRunDateTooltipPosition
+} = useRunDateTooltip()
 let latestRequest = 0
 
 const splitColumns = [
@@ -106,6 +159,7 @@ const splitColumns = [
 const visibleRuns = computed(() => runs.value.slice(0, visibleCount.value))
 
 function handleTableScroll() {
+  updateRunDateTooltipPosition()
   const container = tableContainer.value
   if (!container || visibleCount.value >= runs.value.length) return
 
@@ -175,12 +229,4 @@ function formatSplitTime(milliseconds) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
-function formatExactDate(value) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).format(new Date(value))
-}
 </script>

@@ -11,9 +11,9 @@
                         Graaph
                     </h2>
                     <p class="mt-2 text-sm leading-6 text-zinc-400 [&>span]:block">
-                        <span>Everything about All Advancements in one place</span>
-                        <span>The goal is to avoid looking at multiple resources when searching something about AA</span>
-                        <span>Graaph is designed to provide a simple and an intuitive way to visualize various statistiques</span>
+                        <span>Graaph is designed to provide a simple and an intuitive way to visualize AA statistiques</span>
+                        <span>but also include some additional features such as the versus page or the leaderboards</span>
+                        <span>The goal is to avoid looking at multiple resources and gather everything about All Advancements</span>
                     </p>
                 </section>
 

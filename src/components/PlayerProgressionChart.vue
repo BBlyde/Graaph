@@ -213,8 +213,7 @@ const tooltip = computed(() => {
     date: new Date(record.timestamp).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
-      year: 'numeric',
-      timeZone: 'UTC'
+      year: 'numeric'
     }),
     isCurrent,
     days: end == null ? null : Math.floor((end - record.timestamp) / (1000 * 60 * 60 * 24))
@@ -308,8 +307,7 @@ const chartOptions = computed(() => {
           callback: value => new Date(value).toLocaleDateString('en-GB', {
             month: '2-digit',
             day: '2-digit',
-            year: 'numeric',
-            timeZone: 'UTC'
+            year: 'numeric'
           })
         },
         grid: { color: 'rgba(255, 255, 255, 0.06)' },

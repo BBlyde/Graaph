@@ -36,7 +36,11 @@
           {{ props.advancedData.nickname }}
         </router-link>
         <span v-else class="min-w-0 truncate">{{ props.advancedData.nickname }}</span>
-        <span v-if="rankLabel || reserveRankSpace" class="group relative inline-flex shrink-0">
+        <span
+          v-if="rankLabel || reserveRankSpace"
+          class="group relative shrink-0"
+          :class="hideRankOnMobile ? 'hidden sm:inline-flex' : 'inline-flex'"
+        >
           <span
             :aria-describedby="completionTime ? completionTimeTooltipId : undefined"
             :tabindex="completionTime ? 0 : undefined"
@@ -50,13 +54,18 @@
             v-if="rankLabel && completionTime"
             :id="completionTimeTooltipId"
             class="completion-time-tooltip pointer-events-none invisible absolute left-full top-1/2 z-20 ml-2 w-max -translate-y-1/2 border border-white/15 bg-[#101011] px-3 py-2 text-center text-xs font-medium text-zinc-200 shadow-lg group-hover:visible group-focus-within:visible"
+            :class="hideCompletionTimeTooltipOnMobile ? 'hidden sm:block' : ''"
             role="tooltip"
           >
             PB :<span class="ml-1" style="color: var(--color-primarry)">{{ completionTime }}</span>
           </span>
         </span>
       </h1>
-      <p v-if="showLastRun" class="mt-1 text-xs text-zinc-500">
+      <p
+        v-if="showLastRun"
+        class="mt-1 text-xs text-zinc-500"
+        :class="hideLastRunOnMobile ? 'hidden sm:block' : ''"
+      >
         <span class="font-medium text-zinc-400">Last run : </span>
         <time v-if="lastRun" :datetime="lastRun.toISOString()">{{ relativeLastRun }}</time>
         <span v-else>not available</span>
@@ -68,6 +77,7 @@
 <script setup>
 import { computed, useId } from 'vue'
 import { getRunnerHeadUrl } from '@/services/playerService.js'
+import { formatRelativeDaysAgo } from '@/composables/useRunDateTooltip.js'
 
 const props = defineProps({
   advancedData: {
@@ -91,6 +101,18 @@ const props = defineProps({
     default: true
   },
   compact: {
+    type: Boolean,
+    default: false
+  },
+  hideLastRunOnMobile: {
+    type: Boolean,
+    default: false
+  },
+  hideCompletionTimeTooltipOnMobile: {
+    type: Boolean,
+    default: false
+  },
+  hideRankOnMobile: {
     type: Boolean,
     default: false
   },
@@ -122,15 +144,15 @@ const lastRun = computed(() => {
 })
 const relativeLastRun = computed(() => {
   const now = new Date()
-  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  const lastRunUtc = Date.UTC(
-    lastRun.value.getUTCFullYear(),
-    lastRun.value.getUTCMonth(),
-    lastRun.value.getUTCDate()
+  const todayLocal = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const lastRunLocal = Date.UTC(
+    lastRun.value.getFullYear(),
+    lastRun.value.getMonth(),
+    lastRun.value.getDate()
   )
-  const daysAgo = Math.floor((todayUtc - lastRunUtc) / 86400000)
+  const daysAgo = Math.floor((todayLocal - lastRunLocal) / 86400000)
   if (daysAgo <= 0) return 'Today'
-  return `${daysAgo} day${daysAgo === 1 ? '' : 's'} ago`
+  return formatRelativeDaysAgo(daysAgo)
 })
 const completionTimeTooltipId = useId()
 

@@ -41,7 +41,6 @@
         </div>
       </section>
     </div>
-    <p class="mt-1 text-right text-[10px] text-zinc-500 sm:hidden">Swipe horizontally to explore the timeline</p>
     <div
       class="mt-6 flex items-center justify-center gap-1.5 text-xs text-zinc-500"
       role="img"
@@ -84,29 +83,28 @@ const props = defineProps({
   }
 })
 
-const DAY_MS = 24 * 60 * 60 * 1000
 const colors = ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353']
 const tooltip = ref(null)
 const scrollContainer = ref(null)
-const firstDate = new Date(Date.UTC(2024, 8, 1))
+const firstDate = new Date(2024, 8, 1)
 
 const today = new Date()
-today.setUTCHours(0, 0, 0, 0)
-const todayKey = today.toISOString().slice(0, 10)
+today.setHours(0, 0, 0, 0)
+const todayKey = getLocalDateKey(today)
 const gridStart = computed(() => {
   const start = new Date(firstDate)
-  start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7))
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
   return start
 })
 
 const dailyCounts = computed(() => {
   const counts = new Map()
-  const firstDateKey = firstDate.toISOString().slice(0, 10)
+  const firstDateKey = getLocalDateKey(firstDate)
 
   for (const run of props.runs) {
     const timestamp = Date.parse(run?.insertTime)
     if (!Number.isFinite(timestamp)) continue
-    const date = new Date(timestamp).toISOString().slice(0, 10)
+    const date = getLocalDateKey(new Date(timestamp))
     if (date < firstDateKey || date > todayKey) continue
     counts.set(date, (counts.get(date) || 0) + 1)
   }
@@ -117,13 +115,14 @@ const weeks = computed(() => {
   const maxCount = Math.max(0, ...dailyCounts.value.values())
   const result = []
 
-  for (let weekStart = new Date(gridStart.value); weekStart <= today; weekStart.setUTCDate(weekStart.getUTCDate() + 7)) {
+  for (let weekStart = new Date(gridStart.value); weekStart <= today; weekStart.setDate(weekStart.getDate() + 7)) {
     const days = []
     let month = ''
 
     for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
-      const date = new Date(weekStart.getTime() + dayIndex * DAY_MS)
-      const key = date.toISOString().slice(0, 10)
+      const date = new Date(weekStart)
+      date.setDate(date.getDate() + dayIndex)
+      const key = getLocalDateKey(date)
       const inRange = date >= firstDate
       const isAvailable = inRange && date <= today
       const count = isAvailable ? dailyCounts.value.get(key) || 0 : 0
@@ -131,15 +130,14 @@ const weeks = computed(() => {
       const formattedDate = new Intl.DateTimeFormat('en', {
         month: 'short',
         day: 'numeric',
-        year: 'numeric',
-        timeZone: 'UTC'
+        year: 'numeric'
       }).format(date)
 
-      const isFirstVisibleMonth = date.getUTCFullYear() === 2024 && date.getUTCMonth() === 8
-      if (inRange && date.getUTCDate() === 1 && (date.getUTCMonth() % 3 === 0 || isFirstVisibleMonth)) {
-        month = date.getUTCMonth() === 0
-          ? String(date.getUTCFullYear())
-          : new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(date)
+      const isFirstVisibleMonth = date.getFullYear() === 2024 && date.getMonth() === 8
+      if (inRange && date.getDate() === 1 && (date.getMonth() % 3 === 0 || isFirstVisibleMonth)) {
+        month = date.getMonth() === 0
+          ? String(date.getFullYear())
+          : new Intl.DateTimeFormat('en', { month: 'short' }).format(date)
       }
 
       days.push({
@@ -159,6 +157,13 @@ const weeks = computed(() => {
 
   return result
 })
+
+function getLocalDateKey(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
 
 onMounted(async () => {
   await nextTick()

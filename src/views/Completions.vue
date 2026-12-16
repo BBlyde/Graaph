@@ -1,7 +1,16 @@
 <template>
   <section class="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 lg:py-10">
     <header class="mx-auto mb-6 flex max-w-7xl flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
-      <div>
+      <div class="flex items-center gap-4">
+        <router-link
+          to="/"
+          aria-label="Back to homepage"
+          class="inline-flex h-10 w-10 shrink-0 items-center justify-center border border-white/10 bg-[#151517] text-zinc-400 transition hover:border-white/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry"
+        >
+          <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none">
+            <path d="M19 12H5m7 7-7-7 7-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </router-link>
         <h1 class="text-2xl font-bold text-white sm:text-3xl">All Completions</h1>
       </div>
     </header>
@@ -21,12 +30,15 @@
           <div
             ref="tableContainer"
             class="max-h-[70vh] overflow-auto border border-white/10 bg-[#151517]"
+            role="region"
+            aria-label="Completion history table. Scroll horizontally to see all split times."
+            tabindex="0"
             @scroll.passive="handleTableScroll"
           >
             <table class="w-full min-w-[1000px] table-fixed border-collapse text-left text-sm">
               <thead class="sticky top-0 z-10 bg-[#1b1b1d] text-xs uppercase tracking-wide text-zinc-400">
                 <tr>
-                  <th scope="col" class="w-44 border-b border-white/10 px-4 py-3 font-medium">Player</th>
+                  <th scope="col" class="sticky left-0 z-20 w-44 border-b border-white/10 bg-[#1b1b1d] px-4 py-3 font-medium">Player</th>
                   <th scope="col" class="w-40 border-b border-white/10 px-4 py-3 font-medium">Date</th>
                   <th
                     v-for="split in splitColumns"
@@ -44,7 +56,7 @@
                   :key="run.id ?? `${run.nickname}-${run.insertTime}-${index}`"
                   class="transition-colors hover:bg-white/[0.03]"
                 >
-                  <td class="w-44 whitespace-nowrap px-4 py-3">
+                  <td class="sticky left-0 z-[1] w-44 whitespace-nowrap bg-[#151517] px-4 py-3">
                     <router-link
                       :to="{ name: 'PlayerStats', params: { id: run.nickname } }"
                       class="inline-flex items-center gap-3 text-zinc-300 transition hover:text-primarry"
@@ -58,8 +70,24 @@
                       <span>{{ run.nickname }}</span>
                     </router-link>
                   </td>
-                  <td class="w-40 whitespace-nowrap px-4 py-3 text-zinc-300">
-                    <time :datetime="run.insertTime">{{ formatExactDate(run.insertTime) }}</time>
+                  <td class="w-44 whitespace-nowrap px-4 py-3 text-zinc-300">
+                    <span class="inline-flex items-center gap-2">
+                      <span
+                        v-if="run.twitch"
+                        role="img"
+                        aria-label="Lived"
+                        tabindex="0"
+                        class="group relative inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+                      >
+                        <span
+                          role="tooltip"
+                          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        >
+                          Lived
+                        </span>
+                      </span>
+                      <time :datetime="run.insertTime">{{ formatExactDate(run.insertTime) }}</time>
+                    </span>
                   </td>
                   <td
                     v-for="split in splitColumns"
@@ -72,7 +100,6 @@
               </tbody>
             </table>
           </div>
-
           <div class="flex justify-end">
             <span class="text-sm text-zinc-400" aria-live="polite">
               {{ runs.length }} of {{ totalRuns }} runs
@@ -178,8 +205,7 @@ function formatExactDate(value) {
   return new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
     month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
+    year: 'numeric'
   }).format(new Date(value))
 }
 </script>

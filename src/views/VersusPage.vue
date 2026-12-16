@@ -144,6 +144,9 @@
                         v-if="comparisonPlayers[0]"
                         :advancedData="comparisonPlayers[0]"
                         :show-back-button="false"
+                        hide-last-run-on-mobile
+                        hide-completion-time-tooltip-on-mobile
+                        hide-rank-on-mobile
                         reserve-rank-space
                         link-name
                     />
@@ -153,9 +156,11 @@
                     class="ml-6 sm:ml-8"
                     :advancedData="comparisonPlayers[1]"
                     :show-back-button="false"
+                    hide-last-run-on-mobile
+                    hide-completion-time-tooltip-on-mobile
+                    hide-rank-on-mobile
                     :invert-name-and-rank-colors="true"
                     link-name
-                    compact
                 />
             </div>
             <div class="flex shrink-0 items-center gap-3">

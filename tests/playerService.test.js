@@ -72,8 +72,10 @@ test('global stats leaderboards use snapshot counts and expose average sample si
   const netherAverage = cards.find(card => card.key === 'nether-average')
   const completionAverage = cards.find(card => card.key === 'finish-average')
 
-  assert.equal(cards.find(card => card.key === 'credits-count').title, 'End Exits')
-  assert.equal(cards.find(card => card.key === 'credits-average').title, 'End Exit Average')
+  assert.equal(cards.find(card => card.key === 'credits-count').title, 'Credits')
+  assert.equal(cards.find(card => card.key === 'credits-average').title, 'Credits Average')
+  assert.equal(cards.find(card => card.key === 'credits-fastest').title, 'Fastest Credits')
+  assert.equal(cards.find(card => card.key === 'credits-conversion').title, 'Credits Conversion')
   assert.deepEqual(netherCount.entries.map(({ nickname, value }) => [nickname, value]), [
     ['Alpha', 2],
     ['Beta', 1]
@@ -440,7 +442,8 @@ test('global completions load validated pages from the indexed backend histories
     nickname: 'LatestRunner',
     lastUpdated: 1_796_414_400_000,
     insertTime: '2026-12-04T10:00:00.000Z',
-    finish: 200_000
+    finish: 200_000,
+    twitch: 'LatestRunner'
   }
   globalThis.fetch = async input => {
     requestedUrls.push(new URL(String(input), 'http://localhost'))
@@ -471,6 +474,7 @@ test('global completions load validated pages from the indexed backend histories
     beforeId: String(nextCursor.id)
   })
   assert.equal(firstPage.runs[0].nickname, 'LatestRunner')
+  assert.equal(firstPage.runs[0].twitch, 'LatestRunner')
   assert.equal(firstPage.total, 101)
   assert.equal(secondPage.runs[0].id, 12)
   assert.equal(secondPage.total, null)

@@ -4,30 +4,32 @@
       <div>
         <h1 class="text-2xl font-bold text-white sm:text-3xl">LEADERBOARD</h1>
       </div>
-      <div class="relative flex justify-end">
+      <div class="flex justify-start sm:justify-end">
         <label for="leaderboard-board" class="sr-only">Leaderboard board</label>
-        <select
-          id="leaderboard-board"
-          :value="selectedBoard"
-          class="h-10 appearance-none border border-white/15 bg-[#151517] px-3 pr-9 text-sm text-white outline-none transition hover:border-primarry focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry disabled:opacity-50"
-          :disabled="loading"
-          @change="selectBoard($event.target.value)"
-        >
-          <option v-for="board in leaderboardBoards" :key="board.value" :value="board.value">
-            {{ board.label }}
-          </option>
-        </select>
-        <svg
-          class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
-        </svg>
+        <div class="relative inline-flex">
+          <select
+            id="leaderboard-board"
+            :value="selectedBoard"
+            class="h-10 appearance-none border border-white/15 bg-[#151517] px-3 pr-9 text-sm text-white outline-none transition hover:border-primarry focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primarry disabled:opacity-50"
+            :disabled="loading"
+            @change="selectBoard($event.target.value)"
+          >
+            <option v-for="board in leaderboardBoards" :key="board.value" :value="board.value">
+              {{ board.label }}
+            </option>
+          </select>
+          <svg
+            class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+          </svg>
+        </div>
       </div>
     </header>
 
@@ -57,8 +59,14 @@
     <div v-else-if="error" class="mx-auto max-w-3xl border border-red-900/60 border-l-2 border-l-red-500 bg-[#151517] px-5 py-4 text-sm text-red-200" role="alert">
       {{ error }}
     </div>
-    <div v-else-if="filteredResults.length" class="mx-auto max-w-3xl overflow-x-auto border border-white/10 bg-[#151517]">
-      <table class="w-full min-w-[32rem] text-left text-sm">
+    <div
+      v-else-if="filteredResults.length"
+      class="mx-auto max-w-3xl overflow-x-auto border border-white/10 bg-[#151517]"
+      role="region"
+      aria-label="Leaderboard. Scroll horizontally to see all results."
+      tabindex="0"
+    >
+      <table class="w-full min-w-[20rem] text-left text-sm sm:min-w-[32rem]">
         <thead class="border-b border-white/10 text-xs uppercase tracking-wider text-zinc-500">
           <tr>
             <th scope="col" class="w-16 py-3 pl-4 pr-2 font-medium">#</th>
@@ -193,10 +201,10 @@
         </tbody>
       </table>
     </div>
-    <div v-else-if="results.length" class="mx-auto max-w-3xl border border-white/10 border-l-2 border-l-zinc-500 bg-[#151517] px-5 py-4 text-sm text-zinc-400" role="status">
+    <div v-else-if="!loading && !error && results.length" class="mx-auto max-w-3xl border border-white/10 border-l-2 border-l-zinc-500 bg-[#151517] px-5 py-4 text-sm text-zinc-400" role="status">
       No such player.
     </div>
-    <div v-else class="border border-white/10 border-l-2 border-l-zinc-500 bg-[#151517] px-5 py-4 text-sm text-zinc-400" role="status">
+    <div v-else-if="!loading && !error" class="border border-white/10 border-l-2 border-l-zinc-500 bg-[#151517] px-5 py-4 text-sm text-zinc-400" role="status">
       No leaderboard entries available.
     </div>
   </section>

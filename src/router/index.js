@@ -33,6 +33,7 @@ const routes = [
   },
   {
     path: '/completions',
+    alias: '/runs',
     name: 'Completions',
     component: Completions
   },

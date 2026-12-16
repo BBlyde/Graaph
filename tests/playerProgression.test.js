@@ -68,7 +68,7 @@ test('player run history shares the one-minute frontend cache by normalized name
     assert.equal(url.searchParams.get('nickname').toLowerCase(), 'cachetester')
     return new Response(JSON.stringify({
       nickname: 'CacheTester',
-      runs: [{ insertTime: new Date(1704067200000).toISOString() }]
+      runs: [{ insertTime: new Date(1704067200000).toISOString(), twitch: 'CacheTester' }]
     }))
   })
 
@@ -81,6 +81,7 @@ test('player run history shares the one-minute frontend cache by normalized name
   assert.equal(first[0].nickname, 'CacheTester')
   assert.equal(second[0].nickname, 'cachetester')
   assert.equal(first[0].insertTime, new Date(1704067200000).toISOString())
+  assert.equal(first[0].twitch, 'CacheTester')
 })
 
 test('period split statistics do not calculate local leaderboard ranks', () => {
