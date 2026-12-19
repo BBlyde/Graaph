@@ -46,23 +46,21 @@
                 <tr
                   v-for="(run, index) in visibleRuns"
                   :key="run.id ?? `${run.insertTime}-${index}`"
-                  class="transition-colors hover:bg-white/[0.03]"
+                  class="group transition-colors hover:bg-white/[0.03]"
                 >
-                  <td class="sticky left-0 z-[1] whitespace-nowrap bg-[#151517] px-4 py-2.5 text-zinc-300">
+                  <td class="sticky left-0 z-[1] whitespace-nowrap bg-[#151517] px-4 py-2.5 text-zinc-300 transition-colors group-hover:bg-[#1c1c1e]">
                     <span class="inline-flex items-center gap-2">
                       <span
                         v-if="run.twitch"
                         role="img"
                         aria-label="Lived"
                         tabindex="0"
-                        class="group relative inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+                        class="inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+                        @mouseenter="showRunDateTooltip(run.insertTime, $event, 'Lived')"
+                        @mouseleave="hideRunDateTooltip"
+                        @focus="showRunDateTooltip(run.insertTime, $event, 'Lived')"
+                        @blur="hideRunDateTooltip"
                       >
-                        <span
-                          role="tooltip"
-                          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                        >
-                          Lived
-                        </span>
                       </span>
                       <time
                         :datetime="run.insertTime"
@@ -103,7 +101,7 @@
         ref="runDateTooltipElement"
         :style="{ left: `${activeRunDateTooltip.left}px`, top: `${activeRunDateTooltip.top}px` }"
         :class="{ invisible: !activeRunDateTooltip.positioned }"
-        class="pointer-events-none fixed z-[100] border border-white/15 bg-[#101011] px-3 py-2 font-primary text-xs text-zinc-200 shadow-lg"
+        class="pointer-events-none fixed z-[100] whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 font-primary text-xs text-white shadow-lg"
         role="tooltip"
       >
         {{ activeRunDateTooltip.text }}
@@ -113,7 +111,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PlayerDetails from '@/components/PlayerDetails.vue'
 import {
@@ -136,6 +134,7 @@ const visibleCount = ref(pageSize)
 const loading = ref(true)
 const error = ref('')
 const tableContainer = ref(null)
+const pageScrollLockClass = 'table-page-scroll-locked'
 const {
   activeRunDateTooltip,
   runDateTooltipElement,
@@ -144,6 +143,13 @@ const {
   updateRunDateTooltipPosition
 } = useRunDateTooltip()
 let latestRequest = 0
+
+onMounted(() => {
+  document.documentElement.classList.add(pageScrollLockClass)
+})
+onBeforeUnmount(() => {
+  document.documentElement.classList.remove(pageScrollLockClass)
+})
 
 const splitColumns = [
   { key: 'nether', label: 'Nether' },
@@ -230,3 +236,9 @@ function formatSplitTime(milliseconds) {
 }
 
 </script>
+
+<style scoped>
+:global(html.table-page-scroll-locked) {
+  overflow: hidden;
+}
+</style>

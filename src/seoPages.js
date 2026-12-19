@@ -1,7 +1,7 @@
 export const seoPages = {
   home: {
     title: 'Graaph',
-    description: 'Explore Minecraft All Advancements speedrun leaderboards, player statistics, split records, and completion history on Graaph.',
+    description: 'A website to explore All Advancements statistics, compare players, and view leaderboards.',
     heading: 'Minecraft All Advancements stats and leaderboards',
     intro: 'Explore Minecraft All Advancements speedrun data in one place, including player statistics, split records, global rankings, and completion history.',
     links: [

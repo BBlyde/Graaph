@@ -67,7 +67,7 @@
         ref="runDateTooltipElement"
         :style="{ left: `${activeRunDateTooltip.left}px`, top: `${activeRunDateTooltip.top}px` }"
         :class="{ invisible: !activeRunDateTooltip.positioned }"
-        class="pointer-events-none fixed z-[100] border border-white/15 bg-[#101011] px-3 py-2 font-primary text-xs text-zinc-200 shadow-lg"
+        class="pointer-events-none fixed z-[100] whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 font-primary text-xs text-white shadow-lg"
         role="tooltip"
       >
         {{ activeRunDateTooltip.text }}

@@ -257,9 +257,9 @@ async function refreshCandidateRoster() {
     fetchLeaderboardSheetRunnerNames(leaderboardThunderlessSheetUrl, true)
   ])
   const sheetEntries = await fetchRunnerIdentitySheet()
-  const sheetMappings = new Map(sheetEntries.map(({ nickname, uuid }) => [
+  const sheetMappings = new Map(sheetEntries.map(({ nickname, uuid, canonicalNickname }) => [
     normalizeName(nickname),
-    uuid
+    { uuid, canonicalNickname }
   ]))
   for (const { nickname, uuid } of sheetEntries) {
     store.addAlias(nickname, uuid)

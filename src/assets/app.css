@@ -1,7 +1,36 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@600&display=swap');
 
 html {
-    scrollbar-gutter: stable;
+    overflow-y: scroll;
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+}
+
+html:not(.has-document-overflow)::-webkit-scrollbar-button {
+    display: none;
+}
+
+/* Header is 64px + 1px border; the track starts below the 10px top arrow button */
+html::-webkit-scrollbar-track {
+    background: linear-gradient(#101011 54px, #28282A 54px 55px, #1A1A1A 55px);
+}
+
+html::-webkit-scrollbar-thumb {
+    border-color: transparent;
+    background-clip: padding-box;
+}
+
+html:not(.has-document-overflow)::-webkit-scrollbar-track {
+    background: linear-gradient(#101011 64px, #28282A 64px 65px, #1A1A1A 65px);
+}
+
+html:not(.has-document-overflow)::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-color: transparent;
+}
+
+html::-webkit-scrollbar-button:vertical:increment {
+    background-color: #1A1A1A;
 }
 
 * {

@@ -54,9 +54,9 @@
                 <tr
                   v-for="(run, index) in runs"
                   :key="run.id ?? `${run.nickname}-${run.insertTime}-${index}`"
-                  class="transition-colors hover:bg-white/[0.03]"
+                  class="group transition-colors hover:bg-white/[0.03]"
                 >
-                  <td class="sticky left-0 z-[1] w-44 whitespace-nowrap bg-[#151517] px-4 py-3">
+                  <td class="sticky left-0 z-[1] w-44 whitespace-nowrap bg-[#151517] px-4 py-3 transition-colors group-hover:bg-[#1c1c1e]">
                     <router-link
                       :to="{ name: 'PlayerStats', params: { id: run.nickname } }"
                       class="inline-flex items-center gap-3 text-zinc-300 transition hover:text-primarry"
@@ -77,11 +77,11 @@
                         role="img"
                         aria-label="Lived"
                         tabindex="0"
-                        class="group relative inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
+                        class="group/lived relative inline-block h-2 w-2 shrink-0 bg-primarry outline-none"
                       >
                         <span
                           role="tooltip"
-                          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#101011] px-2 py-1 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover/lived:opacity-100 group-focus-visible/lived:opacity-100"
                         >
                           Lived
                         </span>
@@ -125,8 +125,10 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { fetchGlobalCompletionsPage, getRunnerHeadUrl } from '@/services/playerService.js'
+
+const pageScrollLockClass = 'table-page-scroll-locked'
 
 const runs = ref([])
 const totalRuns = ref(0)
@@ -136,6 +138,10 @@ const error = ref('')
 const loadMoreError = ref('')
 const tableContainer = ref(null)
 const nextCursor = ref(null)
+
+onBeforeUnmount(() => {
+  document.documentElement.classList.remove(pageScrollLockClass)
+})
 
 const splitColumns = [
   { key: 'nether', label: 'Nether' },
@@ -149,6 +155,7 @@ const splitColumns = [
 ]
 
 onMounted(async () => {
+  document.documentElement.classList.add(pageScrollLockClass)
   try {
     appendPage(await fetchGlobalCompletionsPage())
   } catch (loadError) {
@@ -209,3 +216,9 @@ function formatExactDate(value) {
   }).format(new Date(value))
 }
 </script>
+
+<style scoped>
+:global(html.table-page-scroll-locked) {
+  overflow: hidden;
+}
+</style>

@@ -84,7 +84,9 @@ Optional settings:
   backend. Names in the public runner mapping sheet's columns A and B map to
   the UUID in column C, preserving aliases and current runner names. Names
   absent from that mapping fall back to Paceman
-  `getPlayerInfo`. The selected UUIDs are used to fetch paginated histories
+  `getPlayerInfo`. Column B in the runner mapping sheet is preferred as the
+  canonical display name; column A is used when B is empty. The selected UUIDs
+  are used to fetch paginated histories
   with `getAAPlayerRuns`; empty histories do not prevent the refresh. The
   snapshot refreshes daily, while recently discovered runs are synced during
   each refresh.

@@ -49,8 +49,16 @@ test('runner identity sheet entries preserve names for complete roster discovery
   ].join('\n'))
 
   assert.deepEqual(entries, [
-    { nickname: 'OldRunner', uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee' },
-    { nickname: 'CurrentRunner', uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee' }
+    {
+      nickname: 'OldRunner',
+      uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+      canonicalNickname: 'CurrentRunner'
+    },
+    {
+      nickname: 'CurrentRunner',
+      uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+      canonicalNickname: 'CurrentRunner'
+    }
   ])
 })
 
@@ -100,4 +108,24 @@ test('sheet UUIDs take precedence and profile resolution is the fallback', async
   assert.deepEqual(mapped, { uuid: sheetUuid, nickname: 'Runner' })
   assert.deepEqual(fallback, { uuid: 'profile-uuid', nickname: 'Other' })
   assert.equal(fallbackCalls, 1)
+})
+
+test('runner identity aliases use column B as the canonical display name', async () => {
+  const entries = parseRunnerIdentitySheetEntries([
+    'playername,temporary,uuid',
+    'cooshW,coosh02,d3cc10c7-4bfe-460e-9c5a-5ec288541cee'
+  ].join('\n'))
+  const mappings = new Map(entries.map(({ nickname, uuid, canonicalNickname }) => [
+    nickname.toLowerCase(),
+    { uuid, canonicalNickname }
+  ]))
+
+  const identity = await resolveRunnerIdentity('cooshW', mappings, async () => {
+    throw new Error('Mapped aliases should not require profile resolution')
+  })
+
+  assert.deepEqual(identity, {
+    uuid: 'd3cc10c7-4bfe-460e-9c5a-5ec288541cee',
+    nickname: 'coosh02'
+  })
 })

@@ -66,6 +66,7 @@ export function parseRunnerIdentitySheetEntries(csv) {
     }
 
     const normalizedUuid = uuid.toLowerCase()
+    const preferredNickname = row[1]?.trim() || nickname
     for (const alias of [nickname, row[1]?.trim()].filter(Boolean)) {
       const key = normalizeRunnerName(alias)
       const existingUuid = mappings.get(key)
@@ -73,7 +74,11 @@ export function parseRunnerIdentitySheetEntries(csv) {
         throw new Error(`Conflicting UUID mappings for runner "${alias}" in identity sheet`)
       }
       mappings.set(key, normalizedUuid)
-      entries.push({ nickname: alias, uuid: normalizedUuid })
+      entries.push({
+        nickname: alias,
+        uuid: normalizedUuid,
+        canonicalNickname: preferredNickname
+      })
     }
   }
 
@@ -140,7 +145,10 @@ export function collectRunnerCandidates(aaData, leaderboardNames, sheetEntries =
 }
 
 export async function resolveRunnerIdentity(nickname, sheetMappings, resolveProfile) {
-  const uuid = sheetMappings.get(normalizeRunnerName(nickname))
-  if (uuid) return { uuid, nickname }
+  const mapping = sheetMappings.get(normalizeRunnerName(nickname))
+  if (mapping) {
+    if (typeof mapping === 'string') return { uuid: mapping, nickname }
+    return { uuid: mapping.uuid, nickname: mapping.canonicalNickname }
+  }
   return resolveProfile(nickname)
 }

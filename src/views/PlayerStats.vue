@@ -208,8 +208,8 @@ const progressionError = ref(false)
 const pacemanHistoryError = ref('')
 const loading = ref(true)
 const error = ref('')
-const day = ref(1)
-const selectedDays = ref(1)
+const day = ref(9999)
+const selectedDays = ref(9999)
 const selectedSplitMetric = ref('avg')
 const splitAverageMetrics = [
   { value: 'avg', label: 'Average' },

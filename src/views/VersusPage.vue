@@ -327,7 +327,7 @@ const comparisonProgressions = ref([])
 const comparisonProgressionError = ref(false)
 const comparisonLoading = ref(false)
 const comparisonError = ref('')
-const selectedDays = ref(1)
+const selectedDays = ref(9999)
 const splitDistributionPage = ref(1)
 const comparisonSegmentTimes = computed(() => {
     if (!comparisonRuns.value) return []
